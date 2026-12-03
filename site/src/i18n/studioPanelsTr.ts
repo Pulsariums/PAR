@@ -3,7 +3,7 @@ export const studioPanelsTr = {
   'st.cancel': 'İptal', 'st.cancelled': 'İptal edildi.',
   'st.reading': '{name} okunuyor...', 'st.prog': '%{pct} ({done} / {total})', 
   'st.fail': 'Bu dosya açılamadı: {error}',
-  'st.k.ass': 'ASS betiği', 'st.k.xpar': 'XPAR (kayıpsız)', 'st.k.par': 'PAR (kayıplı)',
+  'st.k.ass': 'ASS betiği', 'st.k.vtt': 'VTT', 'st.k.srt': 'SRT', 'st.k.ttml': 'TTML', 'st.k.xpar': 'XPAR (kayıpsız)', 'st.k.par': 'PAR (kayıplı)',
   'st.s.orig': 'Özgün ASS', 'st.s.events': 'Olay', 'st.s.dur': 'Süre', 'st.s.styles': 'Stil', 'st.s.fonts': 'Stillerde adı geçen fontlar',
   'st.s.playres': 'PlayRes', 'st.s.noPlayres': 'bulunamadı: varsayılan {w}x{h} kullanılır', 'st.s.none': 'yok',
   'st.s.xpar': 'XPAR (kayıpsız)', 'st.s.par': 'PAR (kayıplı)', 'st.s.parFps': 'PAR hedef fps', 'st.s.custom': 'özel',

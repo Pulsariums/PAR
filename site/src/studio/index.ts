@@ -31,7 +31,7 @@ import { loadView, onViewRequest, saveView, type View } from '../view';
 import { presetById } from '../presets';
 import { isDark } from '../theme';
 
-const SUB_FILE = /\.(ass|ssa|txt|xpar|par)$/i;
+const SUB_FILE = /\.(ass|ssa|txt|vtt|srt|ttml|dfxp|xpar|par)$/i;
 
 /**
  * The Studio: the one engine of the site, in two views. Watch is the player alone (video or test card + PAR overlay + transport + the media shelf):

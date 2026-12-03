@@ -3,7 +3,7 @@ export const studioPanelsEn = {
   'st.cancel': 'Cancel', 'st.cancelled': 'Cancelled.',
   'st.reading': 'Reading {name}...', 'st.prog': '{pct}% ({done} of {total})', 
   'st.fail': 'Could not open this file: {error}',
-  'st.k.ass': 'ASS script', 'st.k.xpar': 'XPAR (lossless)', 'st.k.par': 'PAR (lossy)',
+  'st.k.ass': 'ASS script', 'st.k.vtt': 'VTT', 'st.k.srt': 'SRT', 'st.k.ttml': 'TTML', 'st.k.xpar': 'XPAR (lossless)', 'st.k.par': 'PAR (lossy)',
   'st.s.orig': 'Original ASS', 'st.s.events': 'Events', 'st.s.dur': 'Duration', 'st.s.styles': 'Styles', 'st.s.fonts': 'Fonts named in styles',
   'st.s.playres': 'PlayRes', 'st.s.noPlayres': 'not found: the default {w}x{h} is used', 'st.s.none': 'none',
   'st.s.xpar': 'XPAR (lossless)', 'st.s.par': 'PAR (lossy)', 'st.s.parFps': 'PAR target fps', 'st.s.custom': 'custom',

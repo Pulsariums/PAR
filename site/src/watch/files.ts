@@ -10,7 +10,7 @@ import { srtOrVttToAssFile } from './subtitles';
 import type { initFonts } from './fonts';
 import type { WatchStage } from './stage';
 
-const SUB = /\.(ass|ssa|txt|xpar|par|srt|vtt)$/i;
+const SUB = /\.(ass|ssa|txt|vtt|srt|ttml|dfxp|xpar|par)$/i;
 
 /** File intake: three pickers (video, subtitle, fonts) plus drop anywhere on the page. Every file is routed by its kind, so one drop of all three works. */
 export const initFiles = (stage: WatchStage, fonts: ReturnType<typeof initFonts>, root: HTMLElement) => {

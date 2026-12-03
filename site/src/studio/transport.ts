@@ -7,7 +7,7 @@ import type { Player } from '../player/player';
 import { initHeatmap, type TimelineHeatmap } from './heatmap';
 import { nextStart, prevStart } from './neighbors';
 
-const editable = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName) && !(el instanceof HTMLInputElement && el.type === 'range'));
+const editable = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !(el instanceof HTMLInputElement && el.type === 'range'));
 
 /** Timeline controls (ids `st*` of `transportMarkup`): play / pause, scrub, +-1 s / 5 s / 1 frame, previous / next line, speed, loop, keys. Polled from the Studio loop. */
 export const initTransport = (
@@ -70,10 +70,18 @@ export const initTransport = (
   $(`${p}Speed`).addEventListener('change', () => { const r = Number($<HTMLSelectElement>(`${p}Speed`).value); player.card.setRate(r); player.video.playbackRate = r; });
   $(`${p}Loop`).addEventListener('change', () => { const on = $<HTMLInputElement>(`${p}Loop`).checked; player.card.loop = on; player.video.loop = on; });
 
-  $(p).addEventListener('keydown', (e: KeyboardEvent) => {
+  // The page-level listener below carries the keys; the stage only takes focus on the first click (keyboard use of the on-screen controls).
+  const stageEl = $('stStage');
+  stageEl.addEventListener('pointerdown', () => stageEl.focus({ preventScroll: true }), { once: true });
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
     if (editable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const onRange = e.target instanceof HTMLInputElement && e.target.type === 'range';
+    const el = e.target as HTMLElement | null;
     const k = e.key.toLowerCase();
+    const isArrow = k === 'arrowleft' || k === 'arrowright';
+    // The shelf tab strip owns Left / Right (roving tabindex) and has already preventDefault-ed them: the frame step stands down.
+    // Only that strip, not every button: after a transport click the button keeps focus and the arrows must still step frames.
+    if (isArrow && (e.defaultPrevented || (el && !!el.closest('[role="tablist"]')))) return;
+    const onRange = el instanceof HTMLInputElement && el.type === 'range';
     const s = e.shiftKey ? 1 : 0;
     const act: Record<string, () => void> = {
       ' ': toggle, k: toggle, ',': () => frame(-1), '.': () => frame(1), j: () => go(tr().time - 5), l: () => go(tr().time + 5), '[': () => void line(-1), ']': () => void line(1),
@@ -81,6 +89,8 @@ export const initTransport = (
       ...(onRange ? {} : { arrowleft: () => (s ? go(tr().time - 1) : frame(-1)), arrowright: () => (s ? go(tr().time + 1) : frame(1)) }),
     };
     if (!act[k]) return;
+    // Space / Enter belong to a focused button (the tab strip, the transport itself); only the letter and frame keys pass through.
+    if (el instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return;
     e.preventDefault();
     act[k]();
   });

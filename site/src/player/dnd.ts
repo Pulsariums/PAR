@@ -1,7 +1,7 @@
 /** Font files (and zips of fonts) the Fonts tab takes. */
 export const FONT_FILE = /\.(ttf|otf|ttc|otc|woff2?|zip)$/i;
 const VIDEO_FILE = /\.(mp4|webm|mkv|mov|ogv|m4v)$/i;
-const SUB_DEFAULT = /\.(ass|ssa|txt)$/i;
+const SUB_DEFAULT = /\.(ass|ssa|txt|vtt|srt|ttml|dfxp)$/i;
 
 export const isVideoFile = (f: File): boolean => f.type.startsWith('video/') || VIDEO_FILE.test(f.name);
 

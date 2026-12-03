@@ -6,7 +6,10 @@ import type { SubtitleSource } from '../../../src/index';
 export interface StudioSession {
   name: string;
   blob: Blob;
+  /** Container kind: text formats (VTT / SRT / TTML) play as ASS-style sessions. */
   kind: 'ass' | 'xpar' | 'par';
+  /** What the bytes actually are (the label in the info panel); defaults to the container kind. */
+  format?: 'ass' | 'xpar' | 'par' | 'vtt' | 'srt' | 'ttml';
   source: SubtitleSource;
   /** Time from "open" to a ready source (index + header), ms. */
   openMs: number;

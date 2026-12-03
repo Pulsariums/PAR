@@ -3,7 +3,7 @@ export const studioPanelsRu = {
   'st.cancel': 'Отмена', 'st.cancelled': 'Отменено.',
   'st.reading': 'Чтение {name}...', 'st.prog': '{pct}% ({done} из {total})', 
   'st.fail': 'Не удалось открыть файл: {error}',
-  'st.k.ass': 'скрипт ASS', 'st.k.xpar': 'XPAR (без потерь)', 'st.k.par': 'PAR (с потерями)',
+  'st.k.ass': 'скрипт ASS', 'st.k.vtt': 'VTT', 'st.k.srt': 'SRT', 'st.k.ttml': 'TTML', 'st.k.xpar': 'XPAR (без потерь)', 'st.k.par': 'PAR (с потерями)',
   'st.s.orig': 'Исходный ASS', 'st.s.events': 'Событий', 'st.s.dur': 'Длительность', 'st.s.styles': 'Стилей', 'st.s.fonts': 'Шрифты в стилях',
   'st.s.playres': 'PlayRes', 'st.s.noPlayres': 'не найден: используется умолчание {w}x{h}', 'st.s.none': 'нет',
   'st.s.xpar': 'XPAR (без потерь)', 'st.s.par': 'PAR (с потерями)', 'st.s.parFps': 'Целевой fps PAR', 'st.s.custom': 'свой',

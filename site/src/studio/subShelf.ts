@@ -12,6 +12,11 @@ import { SubtitleCache, scheduleSubtitlePrewarm, type IdleHandle, type SubtitleI
 
 export interface SubItem { id: string; name: string; size: number; kind: SubKind; file: File; identity: SubtitleIdentity; error: string }
 const BADGE: Record<SubKind, string> = { ass: 'ASS', xpar: 'XPAR', par: 'PAR' };
+/** Text formats (WebVTT / SRT / TTML) have no container header; the shelf treats them as ASS sessions. */
+const subKind = (kind: string): SubKind | 'unknown' => {
+  if (kind === 'unknown') return 'unknown';
+  return kind === 'xpar' || kind === 'par' ? kind : 'ass';
+};
 
 /** Subtitles shelf (.ass .ssa .xpar .par, sniffed from the content). Selecting opens the file in the source Worker and swaps only the subtitle: the video keeps playing. */
 export const initSubShelf = (host: HTMLElement, player: Player, hooks: { session(s: StudioSession | null): void; status(msg: string): void }) => {
@@ -21,7 +26,7 @@ export const initSubShelf = (host: HTMLElement, player: Player, hooks: { session
   let abort: AbortController | null = null;
   let prewarm: IdleHandle | null = null;
   const view = createShelf(host, {
-    title: 'st.subs', empty: 'st.emptyS', accept: '.ass,.ssa,.xpar,.par,.txt', selectable: true,
+    title: 'st.subs', empty: 'st.emptyS', accept: '.ass,.ssa,.vtt,.srt,.ttml,.dfxp,.xpar,.par,.txt', selectable: true,
     onFiles: (files) => void add(files),
     onSelect: (id) => { shelf.select(id); },
     onRemove: (id) => {
@@ -35,7 +40,7 @@ export const initSubShelf = (host: HTMLElement, player: Player, hooks: { session
   async function add(files: File[], select = false): Promise<void> {
     const items: SubItem[] = [];
     for (const file of files) {
-      const kind = await sniffBlob(file).catch(() => 'unknown' as const);
+      const kind = subKind(await sniffBlob(file).catch(() => 'unknown' as const));
       if (kind === 'unknown') hooks.status(t('st.subBad', { name: file.name }));
       else items.push({ id: newId('s'), name: file.name, size: file.size, kind, file, identity: cache.identity(file, kind), error: '' });
     }
@@ -82,7 +87,7 @@ export const initSubShelf = (host: HTMLElement, player: Player, hooks: { session
   async function upsert(file: File): Promise<void> {
     const ex = shelf.items.find((i) => i.name === file.name);
     if (!ex) { await add([file], true); return; }
-    const kind = await sniffBlob(file).catch(() => 'unknown' as const);
+    const kind = subKind(await sniffBlob(file).catch(() => 'unknown' as const));
     if (kind === 'unknown') { hooks.status(t('st.subBad', { name: file.name })); return; }
     cache.delete(ex.identity);
     ex.file = file; ex.size = file.size; ex.kind = kind; ex.identity = cache.identity(file, kind); ex.error = '';

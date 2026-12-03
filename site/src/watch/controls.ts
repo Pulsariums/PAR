@@ -163,23 +163,28 @@ export const initControls = (stage: WatchStage): { update(): void } => {
   onFullscreen(box, (on) => { $('wFull').innerHTML = on ? ICON.exit : ICON.full; });
 
   // On the document, so the keys work after a click on any control (speed, volume, file buttons); typing fields are skipped below.
+  // A first pointerdown on the stage still gives it focus (keyboard activation of the on-screen buttons, aria-application section).
+  box.addEventListener('pointerdown', () => box.focus({ preventScroll: true }), { once: true });
   document.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !panel.hidden) {
+    const el = e.target as HTMLElement | null;
+    if (el && (el.isContentEditable || el instanceof HTMLTextAreaElement)) return;
+    if (e.key === 'Escape') {
+      if (panel.hidden) return;
       e.preventDefault();
       panel.hidden = true;
       gear.focus();
       return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLSelectElement) || (e.target instanceof HTMLTextAreaElement)) return;
-    const onRange = e.target instanceof HTMLInputElement && e.target.type === 'range';
+    if (e.ctrlKey || e.metaKey || e.altKey || el instanceof HTMLSelectElement) return;
+    if (el instanceof HTMLInputElement && el.type !== 'range') return;
     const k = e.key.toLowerCase();
+    const onRange = el instanceof HTMLInputElement && el.type === 'range';
     const act: Record<string, () => void> = {
       ' ': toggle, k: toggle, f: () => void toggleFullscreen(box), m: () => { m().muted = !m().muted; }, c: () => cc.click(),
       j: () => jump(-10), l: () => jump(10), home: () => { m().currentTime = 0; }, end: () => { m().currentTime = m().duration || 0; },
       ...(onRange ? {} : { arrowleft: () => jump(e.shiftKey ? -1 : -5), arrowright: () => jump(e.shiftKey ? 1 : 5) }),
     };
-    if (e.target instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return;
-    if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && (k === ' ' || k === 'enter')) return;
+    if (el instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return;
     if (!act[k]) return;
     e.preventDefault();
     act[k]();
