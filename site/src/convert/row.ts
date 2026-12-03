@@ -106,7 +106,7 @@ export class Row {
       this.outText.textContent = t('cv.done', { input: humanBytes(it.size), output: humanBytes(r.blob.size), ratio: ratioPct(r.blob.size, it.size), s: (r.ms / 1000).toFixed(r.ms < 10000 ? 2 : 1) });
       note = it.action === 'par' ? t('cv.parOut', { fps: it.fps, m: r.notes?.merged ?? 0, d: r.notes?.dropped ?? 0, c: r.notes?.collapsed ?? 0 })
         : it.action === 'xpar' ? (r.verified === 'ok' ? t('cv.verified') : '')
-          : it.kind === 'par' ? t('cv.parNote') : t('cv.checked');
+          : it.kind === 'par' ? t('cv.parNote') : it.kind === 'xpar' ? t('cv.checked') : '';
     }
     if (it.status === 'done' && r?.fonts) note = `${note ? `${note} ` : ''}${t('cv.fontsDone', { n: r.fonts.count, raw: humanBytes(r.fonts.raw), stored: humanBytes(r.fonts.stored) })}`;
     this.note.hidden = !note;

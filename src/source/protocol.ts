@@ -3,7 +3,7 @@ import type { SourceScript, SourceStats } from './types';
 
 /** Messages main thread -> source worker. */
 export type ToWorker =
-  | { op: 'open'; id: number; blob: Blob; kind?: 'ass' | 'xpar' | 'par' }
+  | { op: 'open'; id: number; blob: Blob; kind?: 'ass' | 'xpar' | 'par' | 'vtt' | 'srt' | 'ttml' }
   | { op: 'read'; id: number; t0: number; t1: number }
   | { op: 'warm'; t0: number; t1: number }
   | { op: 'fonts'; id: number }

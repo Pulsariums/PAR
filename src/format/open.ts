@@ -76,17 +76,25 @@ export const openPar = async (source: XparSource): Promise<{ file: XparFile; hea
   return { file, header: parHeader(file), lossy: true };
 };
 
-export type SniffKind = 'xpar' | 'par' | 'ass' | 'unknown';
+export type SniffKind = 'xpar' | 'par' | 'ass' | 'vtt' | 'srt' | 'ttml' | 'unknown';
 
-/** File type from the first bytes (>= 16 bytes for containers, a few hundred for ASS text). */
+/** File type from the first bytes (>= 16 bytes for containers, a few hundred for text formats). */
 export const sniff = (b: Uint8Array): { kind: SniffKind; stored: boolean; version: string | null } => {
   if (b.length >= 16 && MAGIC.every((m, i) => b[i] === m)) {
     const flags = b[6] | (b[7] << 8);
     return { kind: flags & FLAG_LOSSY ? 'par' : 'xpar', stored: (flags & FLAG_STORED) !== 0, version: `${b[4]}.${b[5]}` };
   }
+  const text = (kind: SniffKind): { kind: SniffKind; stored: boolean; version: string | null } => ({ kind, stored: false, version: null });
   const s = new TextDecoder().decode(b.subarray(0, 4096)).replace(/^\uFEFF/, '');
   const ass = /^\s*(?:;[^\n]*\n\s*)*\[(?:script info|v4\+? styles|events)\]/i.test(s.replace(/^﻿/, ''));
-  return { kind: ass ? 'ass' : 'unknown', stored: false, version: null };
+  if (ass) return text('ass');
+  // WebVTT: the header is the first line ("WEBVTT" alone or followed by a space/tab and a title).
+  if (/^\s*WEBVTT(?:[ \t\r\n]|$)/i.test(s)) return text('vtt');
+  // TTML / DFXP: an XML declaration or a `<tt` root element.
+  if (/^\s*<\?xml\b/i.test(s) || /^\s*<tt[\s>]/i.test(s)) return text('ttml');
+  // SRT: comma decimals on the timeline (the WebVTT parser reads it too).
+  if (/\d+:\d{2}:\d{2},\d{1,3}\s*-->/.test(s)) return text('srt');
+  return text('unknown');
 };
 
 /** Suggested names: lossless `name.xpar`, lossy `name.<fps>fps.par`. */

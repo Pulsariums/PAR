@@ -150,7 +150,30 @@ export interface Fragment {
 }
 
 /** Soft line break (`\n`): a break only with wrap style 2, otherwise a space. */
-export const SOFT_BREAK = ' ';
+export const SOFT_BREAK = '\u2028';
+
+/**
+ * Presentation settings of a WebVTT / TTML cue that ASS has no field for. Kept so callers can lay the cue out;
+ * the renderer does not apply them yet (the ASS style stays the base).
+ */
+export interface CueSettings {
+  /** WebVTT `align` or TTML `tts:textAlign`, raw (`start` / `center` / `right` / `middle`...). */
+  align?: string;
+  /** WebVTT `line`, raw (`90%`, `45%,start`, `-1`). */
+  line?: string;
+  /** WebVTT `position`, raw (`10%`, `20%,line-left`). */
+  position?: string;
+  /** WebVTT `size`, raw (`50%`). */
+  size?: string;
+  /** WebVTT `vertical` (`rl` / `lr`). */
+  vertical?: string;
+  /** TTML `region` reference. */
+  region?: string;
+  /** TTML region `tts:origin` (`10% 80%`) or a cue's own `tts:origin`. */
+  origin?: string;
+  /** TTML region `tts:extent` (`80% 20%`). */
+  extent?: string;
+}
 
 export interface AssEvent {
   /** Deterministic: `"<index>"` where index is the position among all Dialogue lines in file order. */
@@ -174,6 +197,8 @@ export interface AssEvent {
   lineTags: LineTags;
   /** Unknown override tags, raw, in order (diagnostics). */
   unknownTags: string[];
+  /** Source cue settings (WebVTT / TTML); absent for ASS and XPAR input. */
+  cue?: CueSettings;
 }
 
 export interface ParsedScript {

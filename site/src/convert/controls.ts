@@ -27,7 +27,7 @@ const MARKUP = `
   <div class="cv-drop" id="cvDrop">
     <span data-i18n="cv.drop"></span>
     <button type="button" class="btn sm primary" id="cvPick" data-i18n="cv.pick">Choose files</button>
-    <input type="file" id="cvFile" multiple hidden accept=".ass,.ssa,.xpar,.par" />
+    <input type="file" id="cvFile" multiple hidden accept=".ass,.ssa,.vtt,.srt,.ttml,.dfxp,.xpar,.par" />
   </div>
   <div class="cv-opts">
     <label class="cv-opt"><span data-i18n="cv.fps"></span>

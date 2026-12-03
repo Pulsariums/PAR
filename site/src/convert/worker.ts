@@ -1,6 +1,9 @@
 import { zipStore } from '../../../src/fontlib';
 import { Sha256, bakePar, decodeXparTo, encodeXparTo, openXpar, parHeader, toHex, FILE_TYPES } from '../../../src/format';
+import { parseTtml } from '../../../src/format/ttml';
+import { parseVtt } from '../../../src/format/vtt';
 
+import { eventsToAss } from './assText';
 import type { ConvertDone, ConvertRequest, FromConvertWorker, Phase } from './protocol';
 
 const ctx = self as unknown as { postMessage(m: FromConvertWorker): void; onmessage: ((e: MessageEvent<ConvertRequest>) => void) | null };
@@ -90,9 +93,18 @@ const toAss = async (req: ConvertRequest): Promise<ConvertDone> => {
   return out;
 };
 
+/** WebVTT / SRT / TTML -> ASS: the shared parsers produce `AssEvent[]`, `eventsToAss` writes them with the `Default` style. */
+const toAssFromText = async (req: ConvertRequest): Promise<ConvertDone> => {
+  const t0 = performance.now();
+  const text = await req.blob.text();
+  const events = req.kind === 'ttml' ? parseTtml(text) : parseVtt(text);
+  return { blob: new Blob([eventsToAss(events)], { type: FILE_TYPES.ass.mime }), ms: performance.now() - t0, verified: 'none' };
+};
+
 ctx.onmessage = (e) => {
   const req = e.data;
-  const job = req.action === 'xpar' ? toXpar : req.action === 'par' ? toPar : toAss;
+  const textFormat = req.kind === 'vtt' || req.kind === 'srt' || req.kind === 'ttml';
+  const job = req.action === 'xpar' ? toXpar : req.action === 'par' ? toPar : textFormat ? toAssFromText : toAss;
   job(req).then(
     (result) => ctx.postMessage({ op: 'done', result }),
     (err: unknown) => ctx.postMessage({ op: 'error', message: err instanceof Error ? err.message : String(err) }),
