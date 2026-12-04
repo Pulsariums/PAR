@@ -30,6 +30,19 @@ const STYLED = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.o
 </tt>
 `;
 
+const REGION = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">
+  <head>
+    <styling>
+      <style xml:id="alt" tts:fontSize="85%" tts:fontWeight="bold" tts:color="#FFFFFF" tts:textOutline="#003366 4px 0px"/>
+    </styling>
+    <layout>
+      <region xml:id="r" tts:origin="5% 88%" tts:extent="90% 11%" tts:displayAlign="after" style="alt"/>
+    </layout>
+  </head>
+  <body region="r" style="alt"><div><p begin="1s" end="2s">Hi</p></div></body>
+</tt>
+`;
+
 describe('parseTtml', () => {
   it('parses p timing (end and begin+dur) and flattens spans/br', () => {
     const events = parseTtml(PLAIN);
@@ -52,6 +65,16 @@ describe('parseTtml', () => {
     expect(ev.end).toBeCloseTo(3.48, 6);
     expect(ev.cue).toEqual({ align: 'center' });
     expect(ev.text).toBe('{\\an2}{\\c&H0000FF&\\fnArial}Red {\\c&H00FF00&}green{\\c&H0000FF&} tail{\\c\\fn}');
+  });
+
+  it('applies a body style, percent size, outline and region position', () => {
+    const [ev] = parseTtml(REGION);
+    expect(ev!.text).toContain('\\bord4');
+    expect(ev!.text).toContain('\\3c&H663300&');
+    expect(ev!.text).toContain('\\fs54');
+    expect(ev!.text).toContain('\\b1');
+    expect(ev!.text).toContain('\\an2\\pos(960,1069)');
+    expect(ev!.cue).toMatchObject({ displayAlign: 'after', origin: '5% 88%' });
   });
 
   it('is sniffed as ttml', () => {

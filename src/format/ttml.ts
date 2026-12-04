@@ -12,11 +12,14 @@ interface TtsState {
   font?: string;
   size?: string;
   align?: string;
+  outline?: string;
+  bold?: string;
 }
 
 interface Region {
   origin?: string;
   extent?: string;
+  displayAlign?: string;
 }
 
 const ATTRS = [
@@ -24,6 +27,8 @@ const ATTRS = [
   ['font', 'fontFamily'],
   ['size', 'fontSize'],
   ['align', 'textAlign'],
+  ['outline', 'textOutline'],
+  ['bold', 'fontWeight'],
 ] as const;
 
 /** Reads `tts:x`, the `{ns}x` form and a bare `x` (some writers drop the prefix). */
@@ -65,13 +70,32 @@ const assColor = (css: string): string | null => {
   return `&H${full.slice(4, 6)}${full.slice(2, 4)}${full.slice(0, 2)}&`;
 };
 
-/** Percentages are ignored (the ASS style is the base); an absolute size becomes `\fs`. */
-const assSize = (css: string): string | null => {
+/** Percentages are relative to the ASS text style (64 at 1080p); an absolute size becomes `\fs`. */
+const assSize = (css: string, base = 64): string | null => {
   const v = css.trim();
-  if (v.endsWith('%')) return null;
+  const pct = /^([\d.]+)%$/.exec(v);
+  if (pct !== null) {
+    const n = Number(pct[1]);
+    return Number.isFinite(n) && n > 0 ? `\\fs${Math.max(1, Math.round((base * n) / 100))}` : null;
+  }
   const n = parseFloat(v);
   return Number.isFinite(n) && n > 0 ? `\\fs${n}` : null;
 };
+
+/** `#RRGGBB 4px 0px` => `\3c&HBBGGRR&\bord4` (the blur value has no exact ASS equivalent). */
+const assOutline = (css: string): string | null => {
+  const parts = css.trim().split(/\s+/);
+  let out = '';
+  const color = parts[0] === undefined ? null : assColor(parts[0]);
+  if (color !== null) out += `\\3c${color}`;
+  const thickness = parseFloat(parts[1] ?? '');
+  if (Number.isFinite(thickness) && thickness > 0) out += `\\bord${thickness}`;
+  const blur = parseFloat(parts[2] ?? '');
+  if (Number.isFinite(blur) && blur > 0) out += '\\be1';
+  return out === '' ? null : out;
+};
+
+const isBold = (v: string): boolean => /^(bold|bolder|[6-9]00)$/i.test(v.trim());
 
 const ALIGN: Record<string, number> = { left: 1, start: 1, center: 2, middle: 2, right: 3, end: 3 };
 
@@ -79,6 +103,36 @@ const anTag = (align: string | undefined): string | null => {
   if (align === undefined) return null;
   const n = ALIGN[align.toLowerCase()];
   return n === undefined ? null : `\\an${n}`;
+};
+
+/** Region percentage (`50%`) or length (`960px` / `960`) => pixels on the 1920x1080 ASS canvas. */
+const toPx = (raw: string | undefined, total: number): number | null => {
+  if (raw === undefined) return null;
+  const v = raw.trim();
+  const pct = /^([\d.]+)%$/.exec(v);
+  if (pct !== null) {
+    const n = Number(pct[1]);
+    return Number.isFinite(n) ? (n / 100) * total : null;
+  }
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Region `origin` + `extent` + `displayAlign` => `\anN\pos(x,y)`; null when the cue has no origin. */
+const positionTag = (settings: CueSettings, align: string | undefined): string | null => {
+  if (settings.origin === undefined) return null;
+  const [oxRaw, oyRaw] = settings.origin.trim().split(/\s+/);
+  const ox = toPx(oxRaw, 1920);
+  const oy = toPx(oyRaw, 1080);
+  if (ox === null || oy === null) return null;
+  const [ewRaw, ehRaw] = (settings.extent ?? '100% 100%').trim().split(/\s+/);
+  const ew = toPx(ewRaw, 1920) ?? 1920;
+  const eh = toPx(ehRaw, 1080) ?? 0;
+  const d = (settings.displayAlign ?? 'after').toLowerCase();
+  const h = ALIGN[(align ?? 'center').toLowerCase()] ?? 2;
+  const anchor = d === 'before' ? 6 + h : d === 'center' ? 3 + h : h;
+  const y = d === 'before' ? oy : d === 'center' ? oy + eh / 2 : oy + eh;
+  return `\\an${anchor}\\pos(${Math.round(ox + ew / 2)},${Math.round(y)})`;
 };
 
 /** Opening tags for the properties a child changes, and the matching tags that restore the parent's values. */
@@ -104,6 +158,18 @@ const transition = (prev: TtsState, next: TtsState): { open: string; close: stri
       const back = prev.size === undefined ? null : assSize(prev.size);
       close += back ?? '\\fs';
     }
+  }
+  if (next.outline !== prev.outline && next.outline !== undefined) {
+    const outline = assOutline(next.outline);
+    if (outline !== null) {
+      open += outline;
+      const back = prev.outline === undefined ? null : assOutline(prev.outline);
+      close += back ?? '\\bord2.5\\3c&H000000&';
+    }
+  }
+  if (next.bold !== prev.bold && next.bold !== undefined) {
+    open += isBold(next.bold) ? '\\b1' : '\\b0';
+    close += prev.bold !== undefined && isBold(prev.bold) ? '\\b1' : '\\b0';
   }
   return { open: open === '' ? '' : `{${open}}`, close: close === '' ? '' : `{${close}}` };
 };
@@ -161,8 +227,10 @@ const collectRegions = (doc: Document): Map<string, Region> => {
     const region: Region = {};
     const origin = readAttr(el, 'origin');
     const extent = readAttr(el, 'extent');
+    const displayAlign = readAttr(el, 'displayAlign');
     if (origin !== undefined) region.origin = origin;
     if (extent !== undefined) region.extent = extent;
+    if (displayAlign !== undefined) region.displayAlign = displayAlign;
     regions.set(id, region);
   }
   return regions;
@@ -327,9 +395,9 @@ const parseXml = (xml: string): Document => {
 
 /**
  * TTML / DFXP => events. `tt:p` timing (`begin`/`end`/`dur`), nested spans, `tt:br`, style references and active
- * `tts:color` / `tts:fontFamily` / `tts:fontSize` / `tts:textAlign` are read; regions are stored as cue settings
- * only (no `\pos` is emitted, so layout does not change). Uses `DOMParser` when present and falls back to the small
- * tokenizer above in a Worker.
+ * `tts:color` / `tts:fontFamily` / `tts:fontSize` / `tts:fontWeight` / `tts:textOutline` / `tts:textAlign` are read;
+ * a region's `origin` / `extent` / `displayAlign` become an ASS `\pos`. Uses `DOMParser` when present and falls
+ * back to the small tokenizer above in a Worker.
  */
 export const parseTtml = (xml: string): AssEvent[] => {
   const Parser = (globalThis as typeof globalThis & { DOMParser?: typeof DOMParser }).DOMParser;
@@ -368,23 +436,33 @@ export const parseTtml = (xml: string): AssEvent[] => {
 
     let inner = '';
     p.childNodes.forEach((child) => { inner += walk(child, state, styles); });
-    const tags = transition(base, state);
+    const tags = transition({}, state);
     let body = `${tags.open}${inner}${tags.close}`.replace(/[ \t]*\\N[ \t]*/g, '\\N').trim();
     if (body === '') continue;
-    const an = anTag(state.align);
-    if (an !== null) body = `{${an}}${body}`;
 
     const settings: CueSettings = {};
     if (state.align !== undefined) settings.align = state.align;
-    const regionId = p.getAttribute('region');
+    let regionId = p.getAttribute('region');
+    if (regionId === null) {
+      // `tt:body` / `tt:div` set the default region; a `tt:p` without one uses it.
+      for (let i = ancestors.length - 1; i >= 0 && regionId === null; i--) regionId = ancestors[i]!.getAttribute('region');
+    }
     if (regionId !== null) {
       settings.region = regionId;
       const region = regions.get(regionId);
       if (region?.origin !== undefined) settings.origin = region.origin;
       if (region?.extent !== undefined) settings.extent = region.extent;
+      if (region?.displayAlign !== undefined) settings.displayAlign = region.displayAlign;
     }
     const origin = readAttr(p, 'origin');
     if (origin !== undefined) settings.origin = origin;
+    const positioned = positionTag(settings, state.align);
+    if (positioned !== null) {
+      body = `{${positioned}}${body}`;
+    } else {
+      const an = anTag(state.align);
+      if (an !== null) body = `{${an}}${body}`;
+    }
     cues.push({ start, end, text: body, settings });
   }
   return cues.map((cue, i) => cueEvent(cue, i));

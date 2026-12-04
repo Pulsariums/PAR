@@ -173,6 +173,8 @@ export interface CueSettings {
   origin?: string;
   /** TTML region `tts:extent` (`80% 20%`). */
   extent?: string;
+  /** TTML region `tts:displayAlign` (`before` / `center` / `after`). */
+  displayAlign?: string;
 }
 
 export interface AssEvent {
