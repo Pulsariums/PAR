@@ -52,7 +52,7 @@ const stateOps = (tag: RawTag, ops: (SetOp | ResetOp)[]): boolean => {
   else if (name === 'fn') ops.push(set('fn', parseFontName(arg)));
   else if (name === 'c' || /^[1-4]c$/.test(name)) ops.push(set(`c${name === 'c' ? 1 : name[0]}` as StateKey, parseColorTag(arg)));
   else if (name === 'alpha') {
-    // `&HAA&` sets all four alphas; the long `&HAABBGGRR&` form carries one alpha per colour (libass/VSFilter byte order).
+    // libass: one value (its low byte) for all four alphas.
     const a = parseAlphaBytes(arg);
     ops.push(set('a1', a ? a.a1 : null), set('a2', a ? a.a2 : null), set('a3', a ? a.a3 : null), set('a4', a ? a.a4 : null));
   } else if (/^[1-4]a$/.test(name)) ops.push(set(`a${name[0]}` as StateKey, parseAlphaTag(arg)));

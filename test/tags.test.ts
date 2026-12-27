@@ -50,10 +50,16 @@ describe('tag values', () => {
     expect(m.a1).toBe(0xff); // the later \1a wins over \alpha
   });
 
-  it('maps the long \\alpha bytes to primary/secondary/border/shadow like libass', () => {
-    const ops = parseBlock('{\\alpha&H80402010&}').ops as SetOp[];
-    const m = Object.fromEntries(ops.map((o) => [o.key, o.value]));
-    expect(m).toMatchObject({ a1: 0x10, a2: 0x20, a3: 0x40, a4: 0x80 }); // RR GG BB AA, not the low byte four times
+  it('reads \\alpha and colours exactly like libass (low byte, int32 clamp, any &/H prefix)', () => {
+    const v = (tags: string) => Object.fromEntries((parseBlock(tags).ops as SetOp[]).map((o) => [o.key, o.value]));
+    expect(v('{\\alpha&H00FF0000&}')).toMatchObject({ a1: 0, a2: 0, a3: 0, a4: 0 }); // one value for all four alphas
+    expect(v('{\\alpha&H80402010&}')).toMatchObject({ a1: 0xff, a2: 0xff, a3: 0xff, a4: 0xff }); // > INT32_MAX clamps to 7FFFFFFF
+    expect(v('{\\c&&HFE3205&&}').c1).toBe(0xfe3205); // doubled ampersands (common in generated karaoke)
+    expect(v('{\\c&HH0000FF&}').c1).toBe(0x0000ff);
+    expect(v('{\\c&H 00FF00&}').c1).toBe(0x00ff00); // strtoll skips blanks
+    expect(v('{\\c&HFF00FF00&}').c1).toBe(0xffffff); // clamped
+    expect(v('{\\c&h00FF00&}').c1).toBe(0); // lower-case h is not a prefix for libass: no digits => black
+    expect(v('{\\1a&H180&}').a1).toBe(0x80);
   });
 
   it('treats argument-less tags as "revert to style"', () => {

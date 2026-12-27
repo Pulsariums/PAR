@@ -58,34 +58,34 @@ export const parseHex = (s: string): number | null => {
   return Number.isFinite(v) ? v >>> 0 : null;
 };
 
-/** Colour tag `&HBBGGRR&` => 0xBBGGRR (alpha byte, if any, is dropped). */
-export const parseColorTag = (s: string): number | null => {
-  const v = parseHex(s);
-  return v === null ? null : v & 0xffffff;
+const INT32_MAX = 0x7fffffff, INT32_MIN = -0x80000000;
+/**
+ * libass `parse_color_tag` / `parse_alpha_tag`: every leading `&` and upper-case `H` is skipped (so `&&HFE3205&&` and `&HH..`
+ * work), then `strtoll(str, 16)` (leading blanks, a sign and `0x` allowed) clamped to int32. No digits => 0, never "ignored".
+ */
+export const libassHex = (s: string): number => {
+  let i = 0;
+  while (i < s.length && (s[i] === '&' || s[i] === 'H')) i++;
+  const m = /^[ \t\n\v\f\r]*([+-]?)(?:0[xX](?=[0-9a-fA-F]))?([0-9a-fA-F]*)/.exec(s.slice(i))!;
+  const digits = m[2].replace(/^0+(?=.)/, '');
+  if (digits === '') return 0;
+  let v = digits.length > 9 ? Infinity : parseInt(digits, 16);
+  if (m[1] === '-') v = -v;
+  return Math.max(INT32_MIN, Math.min(INT32_MAX, v));
 };
 
-/** Alpha tag `&HAA&` => 0..255. */
-export const parseAlphaTag = (s: string): number | null => {
-  const v = parseHex(s);
-  return v === null ? null : v & 0xff;
-};
+/** Colour tag `&HBBGGRR&` => 0xBBGGRR, exactly as libass reads it (alpha byte dropped). Empty argument => null (style). */
+export const parseColorTag = (s: string): number | null => (s.trim() === '' ? null : (libassHex(s) >>> 0) & 0xffffff);
+
+/** Alpha tag `&HAA&` => 0..255 (libass: low byte of the clamped value). Empty argument => null (style). */
+export const parseAlphaTag = (s: string): number | null => (s.trim() === '' ? null : (libassHex(s) >>> 0) & 0xff);
 
 /**
- * `\alpha&HAABBGGRR&`: the four bytes are the alphas of primary, secondary, border and shadow (`\alpha` sets all four colours at
- * once, and libass reads the low byte for the primary, then GG/BB/AA up). A bare `&HAA&` (short) sets every alpha to `AA`.
- * Returns null when there are no hex digits (the caller leaves the alphas at their style values, like a bare `\alpha`).
+ * `\alpha`: libass sets all four alphas to the low byte of the value (`&HAABBGGRR&` is not split per colour). Empty => null.
  */
 export const parseAlphaBytes = (s: string): { a1: number; a2: number; a3: number; a4: number } | null => {
-  const m = /^\s*&?H?([0-9a-f]+)/i.exec(s);
-  if (!m) return null;
-  const digits = m[1].slice(-8);
-  const v = parseInt(digits, 16);
-  if (!Number.isFinite(v)) return null;
-  if (digits.length <= 2) {
-    const a = v & 0xff;
-    return { a1: a, a2: a, a3: a, a4: a };
-  }
-  return { a1: v & 0xff, a2: (v >> 8) & 0xff, a3: (v >> 16) & 0xff, a4: (v >>> 24) & 0xff };
+  const a = parseAlphaTag(s);
+  return a === null ? null : { a1: a, a2: a, a3: a, a4: a };
 };
 
 /** Style colour field: `&HAABBGGRR` (hex) or a decimal integer (SSA). */
