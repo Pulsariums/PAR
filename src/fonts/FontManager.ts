@@ -11,7 +11,8 @@ import { defaultRegistry, type FontRegistry, type RegisteredFace } from './regis
 import { addMany, lowerKeys, toLoadedFont, toPoolFace, type Loaded } from './pool';
 import { shipFaces, type ShipFace } from './ship';
 import type { FontProvider } from './provider';
-import { resolveFallback, resolveFont, type PoolFace, type Resolved } from './resolver';
+import { fallbackFaces, resolveFallback, resolveFont, type PoolFace, type Resolved } from './resolver';
+import { quoteFamily } from './probe';
 import type { AddFontOptions, AddFontsEntry, FontInput, FontSourceKind, FontSpec, LoadedFont } from './types';
 import { collectUsage, mergeUsage, styleUsage, type FontUse } from './usage';
 import { extractEmbeddedFiles } from './uudecode';
@@ -49,6 +50,7 @@ export class FontManager implements FontEnv {
   private gate = 0;
   private gen = 0;
   private faces: PoolFace[] | null = null;
+  private extras: { faces: PoolFace[]; tail: string } | null = null;
   private flushing: Promise<void> | null = null;
   private disposed = false;
 
@@ -77,6 +79,7 @@ export class FontManager implements FontEnv {
     const gen = ++this.gen;
     this.warns.clear();
     this.usage = fromStyles ? styleUsage(styles) : collectUsage(lines, styles);
+    this.extras = null;
     const files = this.embedded && text ? extractEmbeddedFiles(text) : [];
     if (files.length === 0) { this.dropStale('embedded', new Set()); this.ext.refresh(); } else {
       this.gate++;
@@ -92,7 +95,13 @@ export class FontManager implements FontEnv {
 
   /** Windowed script: folds a loaded window's fonts into the set (new fonts / glyphs are resolved and may be announced as missing). */
   extendUsage(add: Map<string, FontUse>, removed: readonly number[] = []): void {
-    if (mergeUsage(this.usage, add, removed)) { this.ext.refresh(); if (this.opts.onUsage) this.opts.onUsage(); else this.schedule(); }
+    const before = this.fallbackSet().tail;
+    if (!mergeUsage(this.usage, add, removed)) return;
+    this.ext.refresh();
+    // A window that names a host fallback family takes it out of the fallback set: every resolution changes then.
+    this.extras = null;
+    if (this.fallbackSet().tail !== before) this.schedule();
+    else if (this.opts.onUsage) this.opts.onUsage(); else this.schedule();
   }
 
   /** Loads fonts given as input (File, Blob, bytes, URL, zip). TTC files yield one entry per face. */
@@ -131,7 +140,7 @@ export class FontManager implements FontEnv {
   resolve(fn: string, bold: number, italic: boolean): Resolved {
     const key = `${fn}\0${bold}\0${italic}`;
     let r = this.cache.get(key);
-    if (!r) this.cache.set(key, (r = resolveFont({ faces: this.pool(), fontMap: this.fontMap, probe: this.probe }, fn, bold, italic)));
+    if (!r) this.cache.set(key, (r = resolveFont({ faces: this.pool(), fontMap: this.fontMap, probe: this.probe, tail: this.fallbackSet().tail || undefined }, fn, bold, italic)));
     return r;
   }
 
@@ -141,7 +150,7 @@ export class FontManager implements FontEnv {
     let r = this.fbCache.get(key);
     if (r === undefined) {
       if (this.fbCache.size > 20000) this.fbCache.clear();
-      this.fbCache.set(key, (r = resolveFallback(this.pool(), faceId, cp, bold, italic)));
+      this.fbCache.set(key, (r = resolveFallback(this.pool(), faceId, cp, bold, italic, this.fallbackSet().faces)));
     }
     return r;
   }
@@ -166,6 +175,13 @@ export class FontManager implements FontEnv {
     [...this.loaded.keys()].forEach((k) => this.discard(k));
   }
 
+  /** Host fallback faces (see `fallbackFaces`) and their quoted CSS families. */
+  private fallbackSet(): { faces: PoolFace[]; tail: string } {
+    if (this.extras) return this.extras;
+    const faces = fallbackFaces(this.pool(), (n) => this.usage.has(n));
+    return (this.extras = { faces, tail: [...new Set(faces.map((f) => f.family))].map(quoteFamily).join(', ') });
+  }
+
   pool(): PoolFace[] {
     return (this.faces ??= [...this.loaded.values()].filter((l) => l.face.state !== 'failed').map(toPoolFace));
   }
@@ -176,7 +192,7 @@ export class FontManager implements FontEnv {
     l.sources.add(source);
     this.loaded.set(p.key, l);
     if (p.degraded) this.warn(`${p.label}: ${p.degraded}`);
-    this.faces = null; void face.loaded.then(() => {
+    [this.faces, this.extras] = [null, null]; void face.loaded.then(() => {
       if (face.state === 'failed') this.warn(`${p.label}: browser rejected the font (${face.error ?? 'unknown error'})`);
       this.schedule();
     });
@@ -186,7 +202,7 @@ export class FontManager implements FontEnv {
   private discard(key: string): void {
     this.registry.release(this, key);
     this.loaded.delete(key);
-    this.faces = null;
+    [this.faces, this.extras] = [null, null];
   }
 
   private dropStale(source: FontSourceKind, keep: ReadonlySet<string>): void {
@@ -206,7 +222,7 @@ export class FontManager implements FontEnv {
       this.cache.clear();
       this.fbCache.clear();
       this.generation++;
-      this.faces = null;
+      [this.faces, this.extras] = [null, null];
       this.probe.clear();
       this.opts.onChange();
     });

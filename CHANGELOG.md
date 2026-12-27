@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-27
+
+### Fixed
+- Host fallback fonts work again: a face added with `addFonts` / `fonts` whose family the script never names (a host's downloaded Noto) draws the code points of a writing system the named face lacks entirely (kanji under a Latin font), sized by its own metrics. A system font gets these faces after the generic family in its CSS list. 0.3.2 never used them. A letter missing from a page the face does have (a Turkish ğ) still goes to the system fallback, like libass.
+
 ## [0.3.2] - 2026-12-27
 
 ### Fixed

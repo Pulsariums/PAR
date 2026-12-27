@@ -1,4 +1,4 @@
-import { hasCp } from './coverage';
+import { hasAny, hasCp } from './coverage';
 import { DEFAULT_RATIO } from './ratio';
 import { quoteFamily, type FontProbe } from './probe';
 import type { FontSourceKind, FontStatus } from './types';
@@ -41,6 +41,9 @@ export interface ResolveEnv {
   /** Keys lower-cased. */
   fontMap: Readonly<Record<string, string>>;
   probe: FontProbe;
+  /** Quoted CSS families of the host's fallback faces (see `fallbackFaces`), put after the generic family: the browser draws from them
+   * only the glyphs the named font and the generic lack, as libass's system fallback would pick an installed font that has them. */
+  tail?: string;
 }
 
 const PRIORITY: Record<FontSourceKind, number> = { user: 0, embedded: 1, provider: 2, local: 3 };
@@ -76,6 +79,8 @@ const byName = (faces: readonly PoolFace[], key: string, late: boolean): { hits:
   return full.length ? { hits: full, viaFamily: false } : null;
 };
 
+const withTail = (css: string, tail?: string): string => (tail ? `${css}, ${tail}` : css);
+
 const fromFace = (hit: { hits: PoolFace[]; viaFamily: boolean }, b: number, wantItalic: boolean, mapped: boolean, cssTail = 'sans-serif'): Resolved => {
   const want = wantedWeight(b);
   // A full-name / PostScript match names one exact face: keep its look, do not "un-bold" it.
@@ -99,21 +104,22 @@ const fromFace = (hit: { hits: PoolFace[]; viaFamily: boolean }, b: number, want
  */
 export const resolveFont = (env: ResolveEnv, fn: string, b: number, italic: boolean): Resolved => {
   const key = normalizeName(fn);
+  const tail = withTail('sans-serif', env.tail);
   const direct = byName(env.faces, key, false);
-  if (direct) return fromFace(direct, b, italic, false);
+  if (direct) return fromFace(direct, b, italic, false, tail);
   const map = env.fontMap[key];
   if (map) {
     const names = cssFamilies(map);
     for (const n of names) {
       const hit = byName(env.faces, n.toLowerCase(), false) ?? byName(env.faces, n.toLowerCase(), true);
-      if (hit) return fromFace(hit, b, italic, true, names.slice(1).map(quoteFamily).join(', ') || 'sans-serif');
+      if (hit) return fromFace(hit, b, italic, true, withTail(names.slice(1).map(quoteFamily).join(', ') || 'sans-serif', env.tail));
     }
-    return external(env, map, names, b, italic, true);
+    return external(env, withTail(map, env.tail), names, b, italic, true);
   }
   const local = byName(env.faces, key, true);
-  if (local) return fromFace(local, b, italic, false);
+  if (local) return fromFace(local, b, italic, false, tail);
   const name = cleanName(fn);
-  return external(env, `${quoteFamily(name)}, sans-serif`, [name], b, italic, false);
+  return external(env, `${quoteFamily(name)}, ${tail}`, [name], b, italic, false);
 };
 
 /** A family list the browser resolves itself: probe it, measure the face it lands on. */
@@ -134,17 +140,39 @@ const external = (env: ResolveEnv, css: string, names: string[], b: number, ital
 };
 
 /**
- * libass glyph fallback (`ass_fontselect.c: ass_font_select`): a code point the resolved face does not map is first looked up in the
- * other faces of the same family (any source), then in the player's default family, then the system picks a family. Loaded faces of
- * other families are never chosen by libass, so they are not chosen here either: the browser's own system fallback stands in for
- * libass's. The face found is sized by its own metrics (`ass_face_set_size` per face). Null when the primary covers the code point,
- * its coverage is unknown, or no face of its family maps it.
+ * Host fallback faces: faces the host added itself (`addFonts`, source `user`) whose family the script never names. libass draws a
+ * glyph the selected face lacks from the other faces of its family, then the player's default family, then a font the system picks
+ * (`ass_fontselect.c: ass_font_select`); fonts the player was given but the script does not name (mpv's fonts directory, a host's
+ * downloaded Noto) are what that last step reaches. Faces of a family the script names (another style's font) are not in it: libass
+ * never borrows another style's font for a missing glyph. They stand in for a system font that has the writing system: they fill only
+ * code points of a 256-code-point page the named face maps nothing of (kanji under a Latin font); a letter missing from a page the
+ * face does have (a Turkish ğ in a font with only part of Latin Extended-A) is left to the system fallback, as libass leaves it.
  */
-export const resolveFallback = (faces: readonly PoolFace[], primaryId: string | null, cp: number, b: number, italic: boolean): Resolved | null => {
+export const fallbackFaces = (faces: readonly PoolFace[], named: (family: string) => boolean): PoolFace[] =>
+  faces.filter((f) => f.source === 'user' && !f.families.some(named));
+
+/** Faces of the first family (in pool order) that maps `cp`. */
+const firstFamily = (faces: readonly PoolFace[], cp: number): PoolFace[] => {
+  const first = faces.find((f) => f.coverage && hasCp(f.coverage, cp));
+  return first ? faces.filter((f) => f.family === first.family && f.coverage && hasCp(f.coverage, cp)) : [];
+};
+
+/**
+ * libass glyph fallback (`ass_fontselect.c: ass_font_select`): a code point the resolved face does not map is looked up in the other
+ * faces of the same family (any source), then in the host's fallback faces (see `fallbackFaces`); the browser's own system fallback
+ * draws what neither has. The face found is sized by its own metrics (`ass_face_set_size` per face). Null when the primary covers the
+ * code point, its coverage is unknown, or no such face maps it.
+ */
+export const resolveFallback = (
+  faces: readonly PoolFace[], primaryId: string | null, cp: number, b: number, italic: boolean, extra: readonly PoolFace[] = [],
+): Resolved | null => {
   if (primaryId === null) return null;
   const primary = faces.find((f) => f.id === primaryId);
   if (!primary?.coverage || hasCp(primary.coverage, cp)) return null;
-  const hits = faces.filter((f) => f.id !== primaryId && f.coverage && hasCp(f.coverage, cp) && f.families.some((n) => primary.families.includes(n)));
+  const same = faces.filter((f) => f.id !== primaryId && f.coverage && hasCp(f.coverage, cp) && f.families.some((n) => primary.families.includes(n)));
+  const page = cp & ~0xff;
+  const foreign = !hasAny(primary.coverage, page, page + 0xff);
+  const hits = same.length ? same : foreign ? firstFamily(extra.filter((f) => f.id !== primaryId), cp) : [];
   if (!hits.length) return null;
   return fromFace({ hits, viaFamily: true }, b, italic, false);
 };

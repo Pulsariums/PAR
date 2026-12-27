@@ -113,3 +113,12 @@ export const sliceCps = (c: Coverage, from: number, count: number): number[] => 
   }
   return out;
 };
+
+/** True when the font maps any code point in [lo, hi]. */
+export const hasAny = (c: Coverage, lo: number, hi: number): boolean => {
+  for (let i = 0; i < c.length; i += 2) {
+    if (c[i] > hi) return false;
+    if (c[i + 1] >= lo) return true;
+  }
+  return false;
+};
