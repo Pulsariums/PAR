@@ -33,7 +33,8 @@ describe('render CSS', () => {
 
   it('draws outline/shadow for BorderStyle 1 and a box for BorderStyle 3', () => {
     const st = stateFromStyle(DEFAULT_STYLE);
-    expect(paintCss(st, null, env, false)).toMatchObject({ '-webkit-text-stroke-width': '4px', 'text-shadow': '2px 2px 0 rgba(0, 0, 0, 1)' });
+    // Outline ring first (on top), then the same ring moved by the shadow offset: the shadow is as thick as the outline.
+    expect(paintCss(st, null, env, false)['text-shadow']).toMatch(/^0px 0px 0 .*2px 0px 0 .*4px 2px 0 /);
     const box = paintCss({ ...st, style: { ...DEFAULT_STYLE, borderStyle: 3 } }, null, env, false);
     expect(box).toMatchObject({ 'background-color': 'rgba(0, 0, 0, 1)', padding: '2px', '-webkit-text-stroke-width': '0px' });
   });

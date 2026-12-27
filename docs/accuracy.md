@@ -63,7 +63,7 @@ Cases are `cmp` ASS files (generated; recipe at the end). Before = commit 0dc09d
 | drawing + border | closed contour, control-point box | open last edge (left stroke missing), box from origin | closed, control-point box | 4.50 -> 0.37 (30) |
 | `\blur` with `\fscx`/`\fscy` ratio | round on screen | stretched | SVG blur with sigma per axis | row 8.5 -> 1.5 (53) |
 | border with `\fscx`/`\fscy` | not scaled by font scale | stroke stretched with x scale | unchanged: **approximate** | 3.08 (23), row 9.6 (53) |
-| `\xbord != \ybord` | elliptical | larger of the two | unchanged: **approximate** | 3.60 (22) |
+| `\xbord != \ybord` | elliptical | larger of the two | per axis (0.3) | 3.60 (22), before |
 | ScaledBorderAndShadow=no, PlayRes != frame | layout/storage base (no-op without storage size) | screen-pixel border | layout/storage base (see docs/parity.md) | 4.32 -> 2.97 (21, blur part fixed) |
 | `\fad`, karaoke, BorderStyle 3, rotation, shear | | | unchanged | 2.02 -> 0.82 (28), 1.42 -> 0.84 (29), 1.50 -> 1.42 (26), 0.56 (24), 1.75 -> 1.15 (25) |
 | collision stacking, wrap/margins | see above | | not touched | 8.78 (31), 20.11 (32): layout differences remain |
@@ -71,8 +71,8 @@ Cases are `cmp` ASS files (generated; recipe at the end). Before = commit 0dc09d
 ## What stays approximate or unsupported (honest list)
 
 - Glyph rasterisation, hinting, sub-pixel positioning and synthetic bold: browser vs FreeType, not matchable.
-- Stroke joins are miter in CSS text stroke, round in libass; `\xbord`/`\ybord` use the larger value; border is stretched
-  by the `\fscx/\fscy` ratio (no per-axis stroke in CSS). A box via `feMorphology` would be squarer, so it was not used.
+- Outline and shadow are the glyph grown by copies on an ellipse (`render/ring.ts`): within 0.15 device px of a round join.
+  A box via `feMorphology` would be squarer, so it was not used.
 - `\be` is a gaussian model of the box passes (variance exact, shape not); the `\be` part of an SVG-filter plate is applied
   after the carve instead of before.
 - Blur is applied before shear and perspective (`\fax`, `\frx`, `\fry`); libass blurs the final bitmap.

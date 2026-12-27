@@ -76,8 +76,7 @@ const paintPlate = (ctx: Ctx, s: SpriteSpec, p: PlateSpec, ox: number, oy: numbe
   ctx.fontKerning = s.kerning ? 'auto' : 'none';
   ctx.letterSpacing = `${s.spacing}px`;
   ctx.textBaseline = 'alphabetic';
-  ctx.lineJoin = 'miter';
-  ctx.miterLimit = 4;
+  ctx.lineJoin = 'round';
   const text = (fill: string | null, stroke: string | null, w: number, dx = 0, dy = 0): void => {
     if (stroke && w > 0) { ctx.lineWidth = w; ctx.strokeStyle = stroke; ctx.strokeText(s.text, dx, baseline + dy); }
     if (fill) { ctx.fillStyle = fill; ctx.fillText(s.text, dx, baseline + dy); }

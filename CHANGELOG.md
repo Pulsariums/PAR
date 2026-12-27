@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Fixed
+- Shadow of outlined text was only as thick as the glyph; it now includes the outline, like libass.
+- BorderStyle 3 with a translucent or invisible box: the box shadow is visible under the box.
+- Outlines have round joins (no spikes under `v`, `M`), follow `\xbord` / `\ybord` separately and are not stretched by `\fscx`.
+- A translucent outline or shadow blends like libass bitmaps.
+- Drawings keep their own coordinates. They were moved by the corner of their control-point box since 2026-10-10; measured against libass 0.17.1.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

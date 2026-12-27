@@ -44,7 +44,7 @@ with a built-in test card, your own video file or a video URL, without installin
 <summary><b>ES module / bundler</b></summary>
 
 ```sh
-npm install https://github.com/Pulsariums/PAR/releases/download/v0.2.0/pulsar-ass-renderer-0.2.0.tgz
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.0/pulsar-ass-renderer-0.3.0.tgz
 ```
 
 ```js
@@ -267,7 +267,7 @@ Statuses are kept in sync with the Lab's feature matrix (Reference), where every
 | `\fn` `\fs` (`\fs+n`/`\fs-n`) `\fscx` `\fscy` `\fsp` | Rendered | Loaded / embedded face, `fontMap`, or the name itself (see Fonts). `\fn0` / `\fn` = style font; `\fsc` resets both scales to the style. |
 | `\fax` `\fay` | Rendered | Pivot is the text top-left. Per-fragment differences use the first fragment's value. |
 | `\b` `\i` `\u` `\s` | Rendered | Valid values like libass: `\b` 0, 1, >= 100; `\i \u \s` 0 or 1; anything else = style value. |
-| `\bord` `\shad` `\xshad` `\yshad` | Rendered | Shadow, outline and fill are separate layers when a blur or a translucent fill needs it; a translucent fill cuts the glyph out of the outline like libass. CSS strokes use miter joins where libass rounds. |
+| `\bord` `\shad` `\xshad` `\yshad` | Rendered | Shadow, outline and fill are separate layers when a blur or a translucent fill needs it; a translucent fill cuts the glyph out of the outline like libass. Outline and shadow are the glyph grown with round joins, per axis for `\xbord` / `\ybord`. |
 | `\xbord` `\ybord` | Approximate | Uses the larger of x/y when they differ. |
 | `\blur` | Rendered | Gaussian with libass' sigma (`blur * 0.849`); with a border only the outline and shadow are blurred and the fill stays sharp (libass). Blur is not scaled by `ScaledBorderAndShadow`. Stretched by `\fscx`/`\fscy` ratios and sheared with `\fax`/`\frx`, where libass blurs the final bitmap. |
 | `\be` | Approximate | N passes of libass' 3x3 box kernel are modelled as one gaussian of sigma sqrt(N/2) device pixels, with libass' rounding and 127 limit. |

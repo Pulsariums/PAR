@@ -2,6 +2,7 @@ import type { KaraokePhase } from '../anim/Karaoke';
 import type { TextState } from '../anim/State';
 
 import { cssColor } from './color';
+import { opaque } from './ring';
 import type { StyleEnv } from './textCss';
 
 /**
@@ -19,10 +20,14 @@ export const MARK_STROKE = 'rgb(0, 0, 255)';
 
 export interface PlatePaint {
   visible: boolean;
+  /** Opaque (fill plate aside): `opacity` carries the alpha, so overlapping copies do not add up. */
   fill: string;
   stroke: string;
+  opacity: number;
   /** Stroke width in layout units (centred on the contour: twice the border). */
   strokeWidth: number;
+  /** Border per axis in layout units (`\xbord` / `\ybord`). */
+  border: [number, number];
   /** Offset in layout units. */
   dx: number;
   dy: number;
@@ -66,7 +71,8 @@ export const platePaint = (
 ): PlatePaint => {
   const l = layering(st, env, secondary);
   const bs = env.borderScale;
-  const none: PlatePaint = { visible: false, fill: 'transparent', stroke: 'transparent', strokeWidth: 0, dx: 0, dy: 0, blur: 0, be: 0, carve: null };
+  const none: PlatePaint = { visible: false, fill: 'transparent', stroke: 'transparent', opacity: 1, strokeWidth: 0, border: [0, 0], dx: 0, dy: 0, blur: 0, be: 0, carve: null };
+  const border: [number, number] = [st.xbord * bs, st.ybord * bs];
   const bm = { blur: st.blur, be: st.be };
   if (role === 'fill') {
     const second = secondary || (phase !== null && phase.fill < 1);
@@ -77,20 +83,22 @@ export const platePaint = (
     if (l.border <= 0 || (phase !== null && !phase.outline)) return none;
     const carve = !l.fillInBorder;
     return {
-      ...none, ...bm, visible: true, strokeWidth: l.border * 2,
+      ...none, ...bm, visible: true, strokeWidth: l.border * 2, border,
       fill: carve ? MARK_FILL : 'transparent',
-      stroke: carve ? MARK_STROKE : cssColor(st.c3, st.a3),
+      stroke: carve ? MARK_STROKE : opaque(st.c3),
+      opacity: carve ? 1 : 1 - st.a3 / 255,
       carve: carve ? cssColor(st.c3, st.a3) : null,
     };
   }
   if (!l.shadowKept) return none;
-  const c = cssColor(st.c4, st.a4);
+  const c = opaque(st.c4);
   const carve = l.border > 0 && !l.fillInShadow;
   return {
     ...none, ...bm, visible: true, dx: st.xshad * bs, dy: st.yshad * bs,
-    strokeWidth: l.border * 2,
+    strokeWidth: l.border * 2, border,
+    opacity: carve ? 1 : 1 - st.a4 / 255,
     fill: carve ? MARK_FILL : c,
     stroke: carve ? MARK_STROKE : c,
-    carve: carve ? c : null,
+    carve: carve ? cssColor(st.c4, st.a4) : null,
   };
 };

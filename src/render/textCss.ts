@@ -7,6 +7,7 @@ import { fontFamilyCss, wantedWeight } from '../fonts/resolver';
 
 import { blurFilter } from './blur';
 import { cssColor } from './color';
+import { opaque, ringOffsets, ringShadow } from './ring';
 
 /** Fallback `\fs` to CSS size factor when a font's metrics are unknown (see `fonts/ratio.ts` for the real rule). */
 export const FONT_SIZE_RATIO = DEFAULT_RATIO;
@@ -16,6 +17,8 @@ export interface StyleEnv {
   borderScale: number;
   /** libass blur_scale relative to the layout (layout height / LayoutRes or storage height); default 1. */
   blurScale?: number;
+  /** Device pixels per layout unit: how finely round borders are drawn. */
+  devScale?: number;
   /** Font name => family, weight and size factor (loaded faces, `fontMap`, system probe). */
   fonts: FontEnv;
 }
@@ -51,14 +54,32 @@ export const fontCss = (st: TextState, env: StyleEnv): Css => {
   };
 };
 
+/** Copies that grow a glyph by `border`; a box stretched by `\fscx` / `\fscy` must not stretch the border with it. */
+export const ringOf = (st: TextState, env: StyleEnv, border: readonly [number, number]): Array<[number, number]> =>
+  ringOffsets(border[0] / (xRatio(st) > 0 ? xRatio(st) : 1), border[1], fontPx(st), env.devScale ?? 1);
+
+/** Box of BorderStyle 3 seen through a translucent one: the box shape in the shadow colour (the browser's `box-shadow` is cut out under the box). */
+export const boxShadowCss = (st: TextState, env: StyleEnv): Css => {
+  const bs = env.borderScale;
+  return {
+    color: 'transparent',
+    padding: px(Math.max(st.xbord, st.ybord) * bs),
+    'background-color': cssColor(st.c4, st.a4),
+    position: 'relative',
+    left: px(st.xshad * bs),
+    top: px(st.yshad * bs),
+    visibility: st.xshad !== 0 || st.yshad !== 0 ? 'visible' : 'hidden',
+  };
+};
+
 /** Fill, outline, shadow, blur and opaque box (BorderStyle 3) of a text fragment. */
-export const paintCss = (st: TextState, phase: KaraokePhase | null, env: StyleEnv, secondaryFill: boolean): Css => {
+export const paintCss = (st: TextState, phase: KaraokePhase | null, env: StyleEnv, secondaryFill: boolean, ownShadow = true): Css => {
   const useSecondary = secondaryFill || (phase !== null && phase.fill < 1);
   const fill = useSecondary ? cssColor(st.c2, st.a2) : cssColor(st.c1, st.a1);
   const bs = env.borderScale;
   const bord = Math.max(st.xbord, st.ybord) * bs;
   const outline = phase === null || phase.outline;
-  const shadowOn = st.xshad !== 0 || st.yshad !== 0;
+  const shadowOn = ownShadow && (st.xshad !== 0 || st.yshad !== 0);
   const css: Css = {
     color: fill,
     filter: blurFilter(st.blur, st.be, env.blurScale ?? 1),
@@ -74,9 +95,11 @@ export const paintCss = (st: TextState, phase: KaraokePhase | null, env: StyleEn
   css['background-color'] = 'transparent';
   css.padding = '0px';
   css['box-shadow'] = 'none';
-  css['paint-order'] = 'stroke fill';
-  css['-webkit-text-stroke-width'] = outline && bord > 0 ? px(bord * 2) : '0px';
-  css['-webkit-text-stroke-color'] = cssColor(st.c3, st.a3);
-  css['text-shadow'] = shadowOn ? `${px(st.xshad * bs)} ${px(st.yshad * bs)} 0 ${cssColor(st.c4, st.a4)}` : 'none';
+  css['-webkit-text-stroke-width'] = '0px';
+  // Lines with a translucent border or shadow are drawn as plates, so the overlapping copies here are opaque.
+  const ring = bord > 0 ? ringOf(st, env, [st.xbord * bs, st.ybord * bs]) : [];
+  const layers = outline && bord > 0 ? ringShadow(ring, opaque(st.c3)) : [];
+  if (shadowOn) layers.push(...ringShadow(ring, bord > 0 ? opaque(st.c4) : cssColor(st.c4, st.a4), st.xshad * bs, st.yshad * bs));
+  css['text-shadow'] = layers.join(', ') || 'none';
   return css;
 };

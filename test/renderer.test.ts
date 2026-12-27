@@ -6,7 +6,7 @@ import { snapToFrame } from '../src/core/options';
 import { SAMPLE } from './fixtures';
 
 const lines = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('.par-line'));
-const text = (el: HTMLElement) => Array.from(el.querySelectorAll('.par-frag')).map((s) => s.firstChild?.textContent ?? '').join('');
+const text = (el: HTMLElement) => Array.from(el.querySelectorAll('.par-box:last-child .par-frag')).map((s) => s.firstChild?.textContent ?? '').join('');
 
 const makeContainer = (w = 960, h = 540) => {
   const c = document.createElement('div');
@@ -131,7 +131,7 @@ describe('renderer (DOM)', () => {
     const sub = SAMPLE + '\r\nDialogue: 0,0:00:20.00,0:00:21.00,Default,,0,0,0,,{\\an7\\pos(0,0)\\p1}m 0 0 l 100 0 100 100 0 100';
     const par = create({ container: makeContainer(), subtitle: sub });
     par.renderAt(20.5);
-    const path = par.element.querySelector('path')!;
+    const path = par.element.querySelector('.par-box:last-child path')!;
     expect(path.getAttribute('d')).toBe('M 0 0 L 100 0 L 100 100 L 0 100 Z');
     expect(path.getAttribute('fill')).toBe('rgba(255, 255, 255, 1)');
   });

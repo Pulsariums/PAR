@@ -59,6 +59,16 @@ describe('plates: when a line gets shadow/outline/fill copies', () => {
     expect(parsed(['{\\fad(100,100)}x'])).toBe(false);
   });
 
+  it('plates a translucent border or shadow, and a box its shadow shows through', () => {
+    const st = (outline: string, back: string, bs: number, shadow: number) => `Style: Default,Arial,40,&H00FFFFFF,&H000000FF,${outline},${back},0,0,0,0,100,100,0,0,${bs},3,${shadow},2,10,10,10,1`;
+    expect(parsed(['x'], st('&H80000000', '&H00000000', 1, 0))).toBe(true);
+    expect(parsed(['x'], st('&H00000000', '&H80000000', 1, 2))).toBe(true);
+    expect(parsed(['x'], st('&H00000000', '&H00000000', 1, 2))).toBe(false);
+    expect(parsed(['x'], st('&HFF000000', '&H00000000', 3, 2))).toBe(true);
+    expect(parsed(['x'], st('&H00000000', '&H80000000', 3, 2))).toBe(false);
+    expect(parsed(['{\\3a&HFF&\\t(\\3a&H00&)}x'], st('&H00000000', '&H00000000', 1, 0))).toBe(true);
+  });
+
   it('does not plate without a border or with BorderStyle 3', () => {
     expect(parsed(['{\\bord0\\blur3}x'], 'Style: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,0,2,10,10,10,1')).toBe(false);
     expect(parsed(['{\\blur3}x'], 'Style: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,3,3,0,2,10,10,10,1')).toBe(false);
@@ -73,7 +83,7 @@ describe('plates: DOM structure', () => {
     for (const b of [shadow, outline, fill]) expect(frag(b).textContent).toBe('Hello');
     expect(frag(shadow).style.visibility).toBe('visible');
     expect(frag(shadow).style.left).toBe('2px');
-    expect(frag(outline).style.getPropertyValue('-webkit-text-stroke-width')).toBe('6px');
+    expect(frag(outline).style.textShadow).toContain('3px 0px 0 ');
     // fill stays sharp next to a border; the outline and the shadow are blurred (sRGB SVG filter, sigma = 2 * 0.8493)
     expect(frag(fill).style.filter).toBe('none');
     expect(svgBlur(par.element, frag(outline))).toBe('1.699');
@@ -89,7 +99,7 @@ describe('plates: DOM structure', () => {
   it('keeps one element for plain bordered text', () => {
     const par = render(script(['Hello']));
     expect(boxes(par.element)).toHaveLength(1);
-    expect(frag(boxes(par.element)[0]).style.getPropertyValue('-webkit-text-stroke-width')).toBe('6px');
+    expect(frag(boxes(par.element)[0]).style.textShadow).toContain('3px 0px 0 ');
   });
 
   it('cuts the glyph out of the outline for a translucent fill (SVG carve filter)', () => {
@@ -145,19 +155,11 @@ describe('drawings', () => {
     expect(svg.style.height).toBe('110px');
   });
 
-  // libass anchors a drawing by the min corner of its control-point box, not by the raw (0,0): the path is shifted by -min so the ink
-  // fills the box (the ReZero E06 bar `m -24 -176 ...` was 24px left and 176px high without this). See `FragmentView.origin`.
-  it('shifts the path by the bounding-box min so the ink fills the box for any alignment', () => {
+  // Measured with libass 0.17.1: `{\an7\pos(320,120)\p1}m -24 -76 l 24 -76 24 76 -24 76` paints x 296..343, y 44..195.
+  it('keeps the coordinates of the drawing for any alignment', () => {
     for (const an of ['an2', 'an5', 'an7']) {
       const par = render(script([`{\\${an}\\pos(960,1070)\\p1\\bord0}m -24 -176 l 1520 -176 1520 574 -24 574`]));
-      const g = par.element.querySelector<SVGElement>('svg > g')!;
-      expect(g.getAttribute('transform')).toContain('translate(24 176)');
+      expect(par.element.querySelector<SVGElement>('svg > g')!.getAttribute('transform')).toBe('scale(1)');
     }
-  });
-
-  it('leaves a drawing already starting at (0,0) unshifted', () => {
-    const par = render(script(['{\\an5\\pos(320,180)\\p1\\bord0}m 0 0 l 40 0 40 40 0 40']));
-    const g = par.element.querySelector<SVGElement>('svg > g')!;
-    expect(g.getAttribute('transform')).toContain('translate(0 0)');
   });
 });

@@ -359,8 +359,7 @@ export class CanvasLayer {
     ctx.globalAlpha = Math.min(1, Math.max(0, it.alpha));
     this.stateChange();
 
-    ctx.lineJoin = 'miter';
-    ctx.miterLimit = 4;
+    ctx.lineJoin = 'round';
     for (const p of spec.plates) {
       if (p.shadow) {
         if (p.strokeW > 0) {

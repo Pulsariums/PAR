@@ -11,7 +11,7 @@ import { drawingToPath } from './drawingPath';
 import { platePaint, type PlatePaint, type Role } from './plates';
 import { plateTextCss } from './platesCss';
 import { SvgFilter } from './svgFilter';
-import { fontCss, paintCss, xRatio, type Css, type StyleEnv } from './textCss';
+import { boxShadowCss, fontCss, paintCss, ringOf, xRatio, type Css, type StyleEnv } from './textCss';
 
 const EPS = 1e-4;
 const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
@@ -28,8 +28,6 @@ export class FragmentView {
   private g: CssWriter | null = null;
   private path: CssWriter | null = null;
   private readonly size: [number, number] = [0, 0];
-  /** Drawing control-box min corner: the path is shifted by -origin so the ink fills the box, exactly as libass anchors it. */
-  private readonly origin: [number, number] = [0, 0];
   private fxCarve: SvgFilter | null = null;
   private fxBlur: SvgFilter | null = null;
 
@@ -70,11 +68,10 @@ export class FragmentView {
     svg.appendChild(g);
     this.el.appendChild(svg);
     const b = drawingBounds(cmds);
-    // libass anchors a drawing by its control-point bounding box: the box's own rectangle is the ink extent, so the path is shifted by
-    // the box's min corner (see `origin` / `applyDrawing`) to sit inside it. Advance = control-box width, ascent = control-box height.
+    // libass: advance = control-box width, ascent = control-box height, and the drawing keeps its own coordinates from the box's
+    // top-left (`ass_outline_construct`, `get_outline_glyph`), so ink outside 0..size sticks out of the box.
     if (b) {
       this.size.splice(0, 2, Math.max(0, b[2] - b[0]), Math.max(0, b[3] - b[1]));
-      this.origin.splice(0, 2, b[0], b[1]);
     }
     this.svg = new CssWriter(svg);
     this.g = new CssWriter(g);
@@ -125,11 +122,12 @@ export class FragmentView {
     const kf = this.overlay !== null && phase !== null;
     const p = this.paint(st, phase, env, kf);
     let css: Css;
-    if (p) css = { ...fontCss(st, env), ...plateTextCss(p, this.filterOf(st, p.blur, p.be, p.carve, env)) };
+    if (p) css = { ...fontCss(st, env), ...plateTextCss(p, this.filterOf(st, p.blur, p.be, p.carve, env), ringOf(st, env, p.border)) };
     else if (this.role === 'all' || this.role === 'fill') {
-      css = { ...fontCss(st, env), ...paintCss(st, phase, env, kf) };
+      css = { ...fontCss(st, env), ...paintCss(st, phase, env, kf, this.role === 'all') };
       css.filter = this.filterOf(st, st.blur, st.be, null, env);
     }
+    else if (this.role === 'shadow') css = { ...fontCss(st, env), ...boxShadowCss(st, env), filter: this.filterOf(st, st.blur, st.be, null, env) };
     else css = { ...fontCss(st, env), visibility: 'hidden' };
     if (kf) css.position = 'relative';
     this.w.set(css);
@@ -166,9 +164,9 @@ export class FragmentView {
       'vertical-align': px(-st.pbo * s),
       filter: filters.filter((f) => f !== 'none').join(' ') || 'none',
     });
-    this.g!.attr('transform', `scale(${Math.round(s * 1e5) / 1e5}) translate(${Math.round(-this.origin[0] * 1000) / 1000} ${Math.round(-this.origin[1] * 1000) / 1000})`);
+    this.g!.attr('transform', `scale(${Math.round(s * 1e5) / 1e5})`);
     if (p) {
-      this.w.set({ visibility: p.visible ? 'visible' : 'hidden', position: 'relative', left: px(p.dx), top: px(p.dy) });
+      this.w.set({ opacity: String(p.opacity), visibility: p.visible ? 'visible' : 'hidden', position: 'relative', left: px(p.dx), top: px(p.dy) });
       const w = s > 0 ? p.strokeWidth / s : 0;
       this.path!.attr('fill', p.fill);
       this.path!.attr('stroke', w > 0 ? p.stroke : 'none');
