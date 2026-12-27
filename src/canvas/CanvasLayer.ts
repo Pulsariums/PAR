@@ -303,26 +303,29 @@ export class CanvasLayer {
    * and nothing of the blur reaches beyond 3 sigma.
    */
   private blurred(ctx: CanvasRenderingContext2D, sp: Sprite, dw: number, dh: number, filter: string, sigmaDev: number): void {
-    const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
     ctx.save();
-    if (m) {
-      const xs = [m.e, m.a * dw + m.e, m.c * dh + m.e, m.a * dw + m.c * dh + m.e];
-      const ys = [m.f, m.b * dw + m.f, m.d * dh + m.f, m.b * dw + m.d * dh + m.f];
-      const pad = Math.ceil(3 * sigmaDev) + 2;
-      const x0 = Math.floor(Math.min(...xs)) - pad, y0 = Math.floor(Math.min(...ys)) - pad;
-      const x1 = Math.ceil(Math.max(...xs)) + pad, y1 = Math.ceil(Math.max(...ys)) + pad;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.beginPath();
-      ctx.rect(x0, y0, x1 - x0, y1 - y0);
-      ctx.clip();
-      ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
-      this.stateChange();
-    }
+    this.clipAround(ctx, dw, dh, Math.ceil(3 * sigmaDev) + 2);
     ctx.filter = filter;
     this.stateChange();
     ctx.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
     ctx.filter = 'none';
     ctx.restore();
+    this.stateChange();
+  }
+
+  /** Clips to the device-space box of the user-space rectangle (0, 0, w, h) under the current transform, widened by `pad` device px. */
+  private clipAround(ctx: CanvasRenderingContext2D, w: number, h: number, pad: number): void {
+    if (typeof ctx.getTransform !== 'function') return;
+    const m = ctx.getTransform();
+    const xs = [m.e, m.a * w + m.e, m.c * h + m.e, m.a * w + m.c * h + m.e];
+    const ys = [m.f, m.b * w + m.f, m.d * h + m.f, m.b * w + m.d * h + m.f];
+    const x0 = Math.floor(Math.min(...xs)) - pad, y0 = Math.floor(Math.min(...ys)) - pad;
+    const x1 = Math.ceil(Math.max(...xs)) + pad, y1 = Math.ceil(Math.max(...ys)) + pad;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
     this.stateChange();
   }
 
@@ -385,7 +388,18 @@ export class CanvasLayer {
     this.stateChange();
 
     ctx.lineJoin = 'round';
+    // A sprite that is not built yet is drawn as text: its blur (baked plate blur and the draw-time blur, both in layout units of the
+    // sprite size) must come along, or a heavily blurred particle flashes as a sharp letter until its bitmap arrives.
+    const k = it.size / spec.size;
+    const drawBlur = it.blur ?? 0;
     for (const p of spec.plates) {
+      const sigma = Math.hypot(p.blur, drawBlur) * k * f;
+      if (sigma > 0) {
+        ctx.save();
+        const reach = 3 * sigma + (p.strokeW * k * f) / 2 + Math.hypot(p.dx + (p.shadow?.dx ?? 0), p.dy + (p.shadow?.dy ?? 0)) * k * f;
+        this.clipAround(ctx, boxW, it.size, Math.ceil(reach) + 2 + Math.ceil(it.size * f));
+        ctx.filter = `blur(${filterPx(sigma, f, filterUserSpace())}px)`;
+      }
       if (p.shadow) {
         if (p.strokeW > 0) {
           ctx.lineWidth = p.strokeW;
@@ -408,6 +422,7 @@ export class CanvasLayer {
         if (typeof ctx.fillText === 'function') ctx.fillText(spec.text, p.dx, baseline + p.dy);
         this.drawOp();
       }
+      if (sigma > 0) { ctx.filter = 'none'; ctx.restore(); }
     }
 
     ctx.restore();

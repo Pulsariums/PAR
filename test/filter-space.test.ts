@@ -151,6 +151,18 @@ describe('CanvasLayer draw-time blur bounds', () => {
   });
 });
 
+describe('CanvasLayer text fallback (sprite not built yet)', () => {
+  it('keeps the plate blur, scaled to the drawn size, instead of drawing a sharp letter', () => {
+    setFilterUserSpace(false);
+    const { layer, fake } = layerWith(2);
+    const plates = [{ fill: '#fff', stroke: null, shadow: null, strokeW: 0, dx: 0, dy: 0, blur: 1.5, carve: false }];
+    // drawn at twice the sprite size (20 vs 10) on f = 2: sigma 1.5 * 2 * 2 = 6 device px
+    layer.draw([{ layer: 0, index: 0, items: [item({ size: 20, spec: { ...item().spec, plates } })] }], [[null]], Infinity);
+    expect(fake.filterSets).toEqual(['blur(6px)', 'none']);
+    expect(fake.rects).toHaveLength(1); // bounded like the sprite blur
+  });
+});
+
 describe('composite skip after a 2D context loss', () => {
   it('repaints a frame it would otherwise skip while a slot context is lost', () => {
     const { layer, fake } = layerWith(1);
