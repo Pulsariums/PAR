@@ -1,4 +1,5 @@
 import type { PreparedLine } from '../anim/Prepared';
+import type { AssEvent } from '../types/script';
 
 import { msOf } from './time';
 
@@ -6,47 +7,82 @@ import { msOf } from './time';
  * Visible-line queries in O(log n + k) on INTEGER milliseconds (see `time.ts`): visible <=> startMs <= t < endMs.
  * Lines are sorted by start and scanned back by the longest duration. A line with end <= start is never visible.
  */
+/** Above this many events a full script prepares its lines when they are first needed (see `Timeline.lazy`). */
+export const LAZY_PREPARE_LINES = 20000;
+/** Lines longer than this are kept aside, so one long sign does not make every query scan from the start of the file. */
+const LONG_MS = 60_000;
+
 export class Timeline {
-  private readonly lines: PreparedLine[];
+  /** Prepared lines by sorted position; a lazy timeline fills them on first use. */
+  private readonly lines: (PreparedLine | undefined)[];
+  private readonly events: readonly AssEvent[];
+  private readonly prep: ((e: AssEvent) => PreparedLine) | null;
   private readonly starts: number[];
   private readonly ends: number[];
   private readonly maxDuration: number;
+  /** Sorted positions of lines longer than `LONG_MS` (checked on every query, not reached by the backward scan). */
+  private readonly long: number[];
   private lastT = -1;
   private lastOut: PreparedLine[] = [];
 
-  constructor(lines: readonly PreparedLine[]) {
-    const n = lines.length;
-    const keyed = new Array<{ l: PreparedLine; s: number; e: number }>(n);
-    for (let i = 0; i < n; i++) {
-      const l = lines[i];
-      keyed[i] = { l, s: msOf(l.event.start), e: msOf(l.event.end) };
-    }
-    keyed.sort((a, b) => a.s - b.s || a.l.event.index - b.l.event.index);
-    const ls = new Array<PreparedLine>(n);
+  constructor(lines: readonly PreparedLine[]);
+  constructor(lines: readonly PreparedLine[] | null, events: readonly AssEvent[], prep: (e: AssEvent) => PreparedLine);
+  constructor(lines: readonly PreparedLine[] | null, events?: readonly AssEvent[], prep?: (e: AssEvent) => PreparedLine) {
+    const evs = lines ? lines.map((l) => l.event) : events!;
+    const n = evs.length;
+    const order = new Array<number>(n);
+    const s0 = new Array<number>(n);
+    for (let i = 0; i < n; i++) { order[i] = i; s0[i] = msOf(evs[i].start); }
+    order.sort((a, b) => s0[a] - s0[b] || evs[a].index - evs[b].index);
+    const ls = new Array<PreparedLine | undefined>(n);
+    const sorted = new Array<AssEvent>(n);
     const starts = new Array<number>(n);
     const ends = new Array<number>(n);
+    const long: number[] = [];
     let maxDuration = 0;
     for (let i = 0; i < n; i++) {
-      const k = keyed[i];
-      ls[i] = k.l;
-      starts[i] = k.s;
-      ends[i] = k.e;
-      const dur = k.e - k.s;
-      if (dur > maxDuration) maxDuration = dur;
+      const k = order[i];
+      sorted[i] = evs[k];
+      ls[i] = lines ? lines[k] : undefined;
+      starts[i] = s0[k];
+      ends[i] = msOf(evs[k].end);
+      const dur = ends[i] - starts[i];
+      if (dur > LONG_MS) long.push(i);
+      else if (dur > maxDuration) maxDuration = dur;
     }
     this.lines = ls;
+    this.events = sorted;
+    this.prep = lines ? null : prep!;
     this.starts = starts;
     this.ends = ends;
     this.maxDuration = maxDuration;
+    this.long = long;
   }
 
-  /** All lines, sorted by start. */
+  /** Events only: every line is prepared when a query first returns it (libass parses an event when it renders it). */
+  static lazy(events: readonly AssEvent[], prep: (e: AssEvent) => PreparedLine): Timeline {
+    return new Timeline(null, events, prep);
+  }
+
+  private at(i: number): PreparedLine {
+    return (this.lines[i] ??= this.prep!(this.events[i]));
+  }
+
+  /** All lines, sorted by start (prepares every line of a lazy timeline). */
   get all(): readonly PreparedLine[] {
-    return this.lines;
+    for (let i = 0; i < this.lines.length; i++) this.at(i);
+    return this.lines as PreparedLine[];
   }
 
   get size(): number {
     return this.lines.length;
+  }
+
+  /** Lines prepared so far (all of an eager timeline), unordered use. */
+  preparedLines(): PreparedLine[] {
+    const out: PreparedLine[] = [];
+    for (const l of this.lines) if (l) out.push(l);
+    return out;
   }
 
   /** First index with start > t. */
@@ -68,7 +104,9 @@ export class Timeline {
 
   /** Lines starting in (`aMs`, `bMs`], in start order (what is about to appear). */
   startingIn(aMs: number, bMs: number): PreparedLine[] {
-    return this.lines.slice(this.upper(aMs), this.upper(bMs));
+    const out: PreparedLine[] = [];
+    for (let i = this.upper(aMs), e = this.upper(bMs); i < e; i++) out.push(this.at(i));
+    return out;
   }
 
   /** Lines with `startMs <= tMs < endMs`, ordered by (layer, file order). `tMs` is an integer. */
@@ -78,7 +116,11 @@ export class Timeline {
     const end = this.upper(tMs);
     const begin = this.upper(tMs - this.maxDuration);
     for (let i = Math.max(0, begin - 1); i < end; i++) {
-      if (this.starts[i] <= tMs && tMs < this.ends[i]) out.push(this.lines[i]);
+      if (this.starts[i] <= tMs && tMs < this.ends[i] && this.ends[i] - this.starts[i] <= LONG_MS) out.push(this.at(i));
+    }
+    for (const i of this.long) {
+      if (this.starts[i] > tMs) break;
+      if (tMs < this.ends[i]) out.push(this.at(i));
     }
     out.sort((a, b) => a.event.layer - b.event.layer || a.event.index - b.event.index);
     this.lastT = tMs;

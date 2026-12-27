@@ -61,19 +61,28 @@ export class Overlay {
     s.setProperty('--par-u', String(sy > 0 ? r6(1 / sy) : 1));
   }
 
-  /** Inserts a line root keeping DOM order = (layer, file order), as libass composites. */
+  /** Sort keys of the line roots on the stage (read without touching the DOM attributes). */
+  private readonly order = new WeakMap<Element, number>();
+
+  /**
+   * Inserts a line root keeping DOM order = (layer, file order), as libass composites. Binary search over the stage's children
+   * by a cached key: a dense scene inserts hundreds of roots, and a linear scan that parsed two data attributes per child made
+   * that quadratic.
+   */
   insert(el: HTMLElement, layer: number, index: number): void {
     el.dataset.parLayer = String(layer);
     el.dataset.parIndex = String(index);
-    for (const child of Array.from(this.stage.children) as HTMLElement[]) {
-      const l = Number(child.dataset.parLayer);
-      const i = Number(child.dataset.parIndex);
-      if (l > layer || (l === layer && i > index)) {
-        this.stage.insertBefore(el, child);
-        return;
-      }
-    }
-    this.stage.appendChild(el);
+    const key = layer * 2 ** 31 + index;
+    this.order.set(el, key);
+    const kids = this.stage.children;
+    const keyOf = (c: Element): number => {
+      let k = this.order.get(c);
+      if (k === undefined) { const h = c as HTMLElement; k = Number(h.dataset.parLayer) * 2 ** 31 + Number(h.dataset.parIndex); this.order.set(c, k); }
+      return k;
+    };
+    let lo = 0, hi = kids.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (keyOf(kids[mid]) > key) hi = mid; else lo = mid + 1; }
+    if (lo < kids.length) this.stage.insertBefore(el, kids[lo]); else this.stage.appendChild(el);
   }
 
   destroy(): void {

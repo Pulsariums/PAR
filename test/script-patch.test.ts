@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+
+import { patchScript } from '../src/core/patch';
+import { parseScript } from '../src/parser/ScriptParser';
+
+const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`;
+const line = (i: number, t = `line ${i}`) => `Dialogue: 0,0:00:0${i}.00,0:00:0${i + 1}.00,Default,,0,0,0,,{\\b1}${t}`;
+const doc = (lines: string[]) => head + lines.join('\n') + '\n';
+const plain = (s: ReturnType<typeof parseScript>) => s.events.map((e) => ({ ...e }));
+
+describe('patchScript (an editor changing a few lines)', () => {
+  const base = [line(0), line(1), 'Comment: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,note', line(2), line(3)];
+  const prev = doc(base);
+  const prevScript = parseScript(prev);
+  it('changes only the edited line and equals a full parse', () => {
+    const next = doc([line(0), line(1), base[2], line(2, 'changed {\\i1}text'), line(3)]);
+    const r = patchScript(prev, prevScript, next)!;
+    expect(r.added.map((e) => e.index)).toEqual([2]);
+    expect(r.script.events[0]).toBe(prevScript.events[0]);
+    expect(r.script.events[3]).toBe(prevScript.events[3]);
+    expect(plain(r.script)).toEqual(plain(parseScript(next)));
+  });
+  it('a time edit is patched too', () => {
+    const next = prev.replace('0:00:03.00,0:00:04.00', '0:00:03.50,0:00:05.00');
+    expect(plain(patchScript(prev, prevScript, next)!.script)).toEqual(plain(parseScript(next)));
+  });
+  it('falls back (null) for added lines, a style change, a Comment turned Dialogue or a Format change', () => {
+    expect(patchScript(prev, prevScript, doc([...base, line(4)]))).toBeNull();
+    expect(patchScript(prev, prevScript, prev.replace('Arial,40', 'Arial,41'))).toBeNull();
+    expect(patchScript(prev, prevScript, prev.replace('Comment: 0', 'Dialogue: 0'))).toBeNull();
+    expect(patchScript(prev, prevScript, prev.replace('Format: Layer', 'Format:  Layer, Extra'))).toBeNull();
+  });
+  it('a line edited into an invalid one disappears, as in a full parse', () => {
+    const next = prev.replace(line(1), 'Dialogue: broken');
+    expect(plain(patchScript(prev, prevScript, next)!.script)).toEqual(plain(parseScript(next)));
+  });
+});

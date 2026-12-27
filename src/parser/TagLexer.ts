@@ -28,7 +28,7 @@ export const lexOverrides = (content: string): RawTag[] => {
   const tags: RawTag[] = [];
   let i = content.indexOf('\\');
   while (i !== -1) {
-    const name = resolveTagName(content.slice(i + 1));
+    const name = resolveTagName(content, i + 1);
     let end: number;
     if (name !== null) {
       let open = i + 1 + name.length;

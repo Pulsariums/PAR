@@ -29,18 +29,18 @@ export const parseFontName = (s: string): string | null => {
 
 /** Splits on top-level commas (nested parentheses are kept intact). */
 export const splitArgs = (s: string): string[] => {
+  // Most arguments have no comma (a drawing clip, a single value): no scan, no copies.
+  if (s.indexOf(',') === -1) return [s.trim()];
   const out: string[] = [];
   let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 40) depth++; // (
+    else if (c === 41) depth--; // )
+    else if (c === 44 && depth === 0) { out.push(s.slice(from, i).trim()); from = i + 1; } // ,
   }
-  out.push(cur.trim());
+  out.push(s.slice(from).trim());
   return out;
 };
 

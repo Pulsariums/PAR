@@ -10,7 +10,7 @@ import type { Overlay } from '../render/Overlay';
 import type { AssEvent, AssStyle, DrawCommand, ParsedScript } from '../types/script';
 
 import { Lookahead } from './Lookahead';
-import { Timeline } from './Timeline';
+import { LAZY_PREPARE_LINES, Timeline } from './Timeline';
 import { RenderLogger, type SceneDiagnosticsSample } from './Diagnostics';
 import type { CanvasMarkerOutcome } from '../canvas/CanvasLayer';
 import { parseDrawing, rectOfDrawing } from '../parser/DrawingParser';
@@ -444,13 +444,17 @@ export class Scene {
     this.logger?.mark({ id: line.event.id, index: line.event.index, mediaTime: this.markerMediaTime, generation: this.markerGeneration, epoch: this.markerEpoch, path: 'dom', start, end, outcome: 'rendered' });
   }
 
-  setScript(script: ParsedScript | null, preserveSprites = false): void {
+  setScript(script: ParsedScript | null, preserveSprites = false, reuse = false): void {
+    // An edit of a few lines (see `ScriptHost.patch`): events that did not change keep their prepared line.
+    const kept = new Map<AssEvent, PreparedLine>();
+    if (reuse) for (const l of this.timeline.preparedLines()) kept.set(l.event, l);
     this.clear(preserveSprites);
     this.cache.clear();
     this.covers = null;
-    this.timeline = script
-      ? new Timeline(script.events.map((e) => prepareLine(e, script.styles, script.info)))
-      : new Timeline([]);
+    const prep = (e: AssEvent): PreparedLine => kept.get(e) ?? prepareLine(e, script!.styles, script!.info);
+    this.timeline = !script ? new Timeline([])
+      : script.events.length > LAZY_PREPARE_LINES ? Timeline.lazy(script.events, prep)
+      : new Timeline(script.events.map(prep));
   }
 
   /** Windowed script: applies a window change. Returns the newly prepared lines (what the font layer scans). */

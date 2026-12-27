@@ -16,13 +16,22 @@ const ALL: readonly string[] = [
 ];
 const BY_LENGTH = [...ALL].sort((a, b) => b.length - a.length);
 const FUNC = new Set<string>(FUNC_TAGS);
+/** Candidates by first character, longest first (the longest-prefix rule within one letter). */
+const BY_FIRST = new Map<string, string[]>();
+for (const name of BY_LENGTH) { const l = BY_FIRST.get(name[0]); if (l) l.push(name); else BY_FIRST.set(name[0], [name]); }
 
 /** Known tag name at the start of `body` (text after the backslash), or null. */
-export const resolveTagName = (body: string): string | null => {
-  for (const name of BY_LENGTH) {
-    if (!body.startsWith(name)) continue;
+export const resolveTagName = (body: string, at = 0): string | null => {
+  const names = BY_FIRST.get(body[at]);
+  if (!names) return null;
+  for (const name of names) {
+    if (!body.startsWith(name, at)) continue;
     // A function tag without '(' is invalid; it must not decay into a shorter tag (`\clip` -> `\c`).
-    if (FUNC.has(name) && body.slice(name.length).trimStart()[0] !== '(') return null;
+    if (FUNC.has(name)) {
+      let k = at + name.length;
+      while (k < body.length && /\s/.test(body[k])) k++;
+      if (body[k] !== '(') return null;
+    }
     return name;
   }
   return null;

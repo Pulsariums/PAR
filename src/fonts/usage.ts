@@ -1,5 +1,7 @@
 import { evalStates, type PreparedLine } from '../anim/Prepared';
-import type { AssStyle } from '../types/script';
+import { findStyle } from '../parser/StyleParser';
+import { findBlockOpen, unescapeText } from '../parser/textBlocks';
+import type { AssEvent, AssStyle } from '../types/script';
 
 import { cleanName, normalizeName } from './resolver';
 
@@ -76,4 +78,50 @@ export const mergeUsage = (into: Map<string, FontUse>, add: Map<string, FontUse>
     u.lines.forEach((i) => t.lines.add(i));
   }
   return changed;
+};
+
+/** Tags that change the font, the look or start a drawing (`\fn`, `\r`, `\b<n>`, `\i<n>`, `\p<n>`): a line without them draws its text in its style's font. */
+const LOOK_TAG = /\\(?:fn|r|[bip]-?\d)/;
+
+/**
+ * `collectUsage` for a large script without parsing every line's override tags (see `parseDialogue`): a line whose text has no
+ * tag that changes the font, the look or starts a drawing is drawn in its style's font and look, so only its plain text is read;
+ * the others are folded exactly as `collectUsage` folds them. Same result, a fraction of the work on 100 000-line typeset files.
+ */
+export const scanUsage = (events: readonly AssEvent[], styles: Map<string, AssStyle>): Map<string, FontUse> => {
+  const out = new Map<string, FontUse>();
+  const add = (fn: string, b: number, i: boolean, style: string, index: number, text: string): void => {
+    const key = normalizeName(fn);
+    let use = out.get(key);
+    if (!use) out.set(key, (use = { name: cleanName(fn), looks: new Map(), styles: new Set(), lines: new Set(), chars: new Set() }));
+    use.looks.set(`${b}|${i}`, { b, i });
+    use.styles.add(style);
+    use.lines.add(index);
+    addChars(use.chars, text);
+  };
+  for (const ev of events) {
+    const style = findStyle(styles, ev.style);
+    if (LOOK_TAG.test(ev.text)) {
+      if (!ev.fragments.some((f) => f.drawingScale === 0 && f.text.trim() !== '')) continue;
+      const states = evalStates({ event: ev, style, durationMs: Math.max(0, Math.round((ev.end - ev.start) * 1000)) } as PreparedLine, 0, styles);
+      ev.fragments.forEach((frag, k) => {
+        if (frag.drawingScale > 0 || frag.text.trim() === '') return;
+        const st = states[k];
+        add(st.fn, st.b, st.i, st.style.name, ev.index, frag.text);
+      });
+      continue;
+    }
+    let plain = '';
+    for (let pos = 0; pos < ev.text.length;) {
+      const open = findBlockOpen(ev.text, pos);
+      const close = open === -1 ? -1 : ev.text.indexOf('}', open + 1);
+      if (close === -1) { plain += ev.text.slice(pos); break; }
+      plain += ev.text.slice(pos, open);
+      pos = close + 1;
+    }
+    const text = unescapeText(plain);
+    if (text.trim() === '') continue;
+    add(style.fontName, style.bold, style.italic, style.name, ev.index, text);
+  }
+  return out;
 };
