@@ -44,6 +44,7 @@ export type ClockFn = () => number;
 import type { FontProvider } from '../fonts/provider';
 import type { FontSpec } from '../fonts/types';
 import type { MissingFontsHandler } from '../core/MissingFonts';
+import type { ScriptLines } from '../core/scriptLines';
 import type { SubtitleSource } from '../source/types';
 
 export interface PAROptions {
@@ -52,7 +53,7 @@ export interface PAROptions {
   /** Element the overlay is mounted into. Default: `video.parentElement`. Required without `video`. */
   container?: HTMLElement | null;
   /** Raw .ass/.ssa text, or a `SubtitleSource` (`fromAssFile`, `fromXpar`, `openSourceInWorker`...) that is played through a sliding window. */
-  subtitle?: string | SubtitleSource;
+  subtitle?: string | SubtitleSource | ScriptLines;
   /** Default: `'video'` with a video, otherwise `'container'`. */
   region?: RegionOption;
   /** Default: `'script'`. */

@@ -44,7 +44,7 @@ with a built-in test card, your own video file or a video URL, without installin
 <summary><b>ES module / bundler</b></summary>
 
 ```sh
-npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.5/pulsar-ass-renderer-0.3.5.tgz
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.6/pulsar-ass-renderer-0.3.6.tgz
 ```
 
 ```js

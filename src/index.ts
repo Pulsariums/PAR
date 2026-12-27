@@ -9,7 +9,7 @@
 import { PARRenderer } from './core/Renderer';
 import type { PAROptions } from './types/options';
 
-export const VERSION = '0.3.5';
+export const VERSION = '0.3.6';
 
 /** Creates a renderer and mounts its overlay. See `PAROptions`. */
 export const create = (options: PAROptions): PARRenderer => new PARRenderer(options);
@@ -17,6 +17,7 @@ export const create = (options: PAROptions): PARRenderer => new PARRenderer(opti
 export { PARRenderer };
 export { parseScript } from './parser/ScriptParser';
 export { noteTextEdit } from './core/patch';
+export type { LineEdit, ScriptLines } from './core/scriptLines';
 export { parseText } from './parser/TextParser';
 export { parseBlock, parseTransition } from './parser/TagParser';
 export { lexOverrides } from './parser/TagLexer';

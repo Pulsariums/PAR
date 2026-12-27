@@ -4,6 +4,7 @@ import { preflightScript } from '../preflight/preflight';
 import type { LineEnv } from '../render/LineView';
 import { Overlay } from '../render/Overlay';
 import type { SubtitleSource } from '../source/types';
+import type { ScriptLines } from './scriptLines';
 import type { PARMetrics, PAROptions, ResolvedOptions } from '../types/options';
 import type { ParsedScript } from '../types/script';
 
@@ -77,10 +78,11 @@ export class PARRenderer extends FontApi {
   get element(): HTMLElement { return this.overlay.root; }
 
   /**
-   * Loads (or with null/'' clears) the subtitle: ASS text (parsed whole), or a `SubtitleSource` (only a sliding window of
-   * events is held in memory, see `fromAssFile`). Never throws on malformed scripts.
+   * Loads (or with null/'' clears) the subtitle: ASS text (parsed whole), its lines (`ScriptLines`: an editor's document, whose
+   * line edits re-parse only the changed lines), or a `SubtitleSource` (only a sliding window of events is held in memory, see
+   * `fromAssFile`). Never throws on malformed scripts.
    */
-  setSubtitle(input: string | SubtitleSource | null): void {
+  setSubtitle(input: string | SubtitleSource | ScriptLines | null): void {
     this.assertAlive();
     this.prepareSeq++;
     this.logger.segment();

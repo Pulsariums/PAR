@@ -5,7 +5,8 @@ import { isSubtitleSource, type SourceScript, type SubtitleSource } from '../sou
 import type { AssEvent, AssStyle, ParsedScript, ScriptInfo } from '../types/script';
 
 import type { Scene } from './Scene';
-import { patchScript } from './patch';
+import { patchScript, type ScriptPatch } from './patch';
+import { isScriptLines, lineIndexOf, patchLines, type LineIndex, type ScriptLines } from './scriptLines';
 import { msOf } from './time';
 import { LAZY_PREPARE_LINES } from './Timeline';
 import { WindowFeed, type SourceStatsReport } from './WindowFeed';
@@ -32,6 +33,9 @@ export class ScriptHost {
   private full: ParsedScript | null = null;
   /** The text `full` was parsed from (an edit of a few lines is patched, see `patchScript`). */
   private text: string | null = null;
+  /** The loaded line document (when the script came as lines) and where its dialogue lines are. */
+  private lines: { doc: ScriptLines } | null = null;
+  private lineIndex: LineIndex | null = null;
   private feed: WindowFeed | null = null;
   private win: SourceScript | null = null;
   private ready = false;
@@ -66,28 +70,44 @@ export class ScriptHost {
   }
 
   /** Loads a text (parsed whole), a `SubtitleSource` (windowed) or nothing. */
-  load(input: string | SubtitleSource | null): void {
+  load(input: string | SubtitleSource | ScriptLines | null): void {
     this.token++;
     this.pending?.feed.dispose();
     this.pending = null;
     const { scene, fonts } = this.d;
-    if (isSubtitleSource(input)) { this.text = null; return this.loadSource(input); }
-    const patch = input && this.full && this.text && !this.feed ? patchScript(this.text, this.full, input) : null;
-    this.text = input || null;
-    if (patch) {
-      // A few changed lines: the other events keep their prepared lines and their sprites, the fonts only learn the new lines.
-      this.full = patch.script;
-      scene().setScript(this.full, true, true, patch.swaps);
-      if (patch.added.length) fonts.extendUsage(scanUsage(patch.added, this.styles));
-      return;
-    }
+    if (isSubtitleSource(input)) { this.text = null; this.lines = null; return this.loadSource(input); }
+    let text: string | null;
+    if (isScriptLines(input)) {
+      // A line document: an edit since the loaded one re-parses only its lines, and the text is never joined for it.
+      const prev = this.lines;
+      const edits = prev && this.full && !this.feed && this.lineIndex ? input.editsSince?.(prev.doc.id) ?? null : null;
+      const patch = edits && prev && this.lineIndex ? patchLines(this.lineIndex, this.full!, prev.doc.lines, input.lines, edits) : null;
+      if (patch) {
+        this.lines = { doc: input };
+        this.text = null;
+        return this.applyPatch(patch);
+      }
+      text = input.lines.join('\n');
+    } else text = input || null;
+    const patch = !isScriptLines(input) && text && this.full && this.text && !this.feed ? patchScript(this.text, this.full, text) : null;
+    this.text = text;
+    this.lines = isScriptLines(input) ? { doc: input } : null;
+    if (patch) return this.applyPatch(patch);
     this.feed?.dispose();
-    [this.feed, this.win, this.full, this.ready] = [null, null, input ? parseScript(input) : null, false];
+    [this.feed, this.win, this.full, this.ready] = [null, null, text ? parseScript(text) : null, false];
+    this.lineIndex = this.lines && this.full ? lineIndexOf(this.lines.doc.lines, this.full) : null;
     scene().setScript(this.full);
     this.d.reset();
     // A large script is not prepared up front (see `Timeline.lazy`): its fonts come from a scan of the events.
     const big = !!this.full && this.full.events.length > LAZY_PREPARE_LINES;
-    fonts.setScript(input, big ? [] : scene().prepared, this.styles, false, big ? scanUsage(this.full!.events, this.styles) : undefined);
+    fonts.setScript(text, big ? [] : scene().prepared, this.styles, false, big ? scanUsage(this.full!.events, this.styles) : undefined);
+  }
+
+  /** A few changed lines: the other events keep their prepared lines and their sprites, the fonts only learn the new lines. */
+  private applyPatch(patch: ScriptPatch): void {
+    this.full = patch.script;
+    this.d.scene().setScript(this.full, true, true, patch.swaps);
+    if (patch.added.length) this.d.fonts.extendUsage(scanUsage(patch.added, this.styles));
   }
 
   private loadSource(src: SubtitleSource): void {

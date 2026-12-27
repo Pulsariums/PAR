@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-27
+
+### Added
+- `setSubtitle` (and `subtitle` in the options) also takes the script as its lines (`ScriptLines`: `id`, `lines`, optional `editsSince(id)`), as an editor keeps it. When `editsSince` names the line edits since the loaded document, only the changed Dialogue lines are parsed and the text is never joined: a one-letter edit of a 30 MB script costs about a millisecond.
+
+### Changed
+- A text edit finds the swapped event by a binary search on its start time instead of walking every event.
+
 ## [0.3.5] - 2026-12-27
 
 ### Added

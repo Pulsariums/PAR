@@ -68,11 +68,15 @@ export class Timeline {
     const events = this.events.slice();
     const lines = this.lines.slice();
     const self = t as unknown as { events: AssEvent[]; lines: (PreparedLine | undefined)[]; prep: (e: AssEvent) => PreparedLine; starts: number[]; ends: number[]; maxDuration: number; long: number[]; lastT: number; lastOut: PreparedLine[] };
-    const pending = new Map(swaps);
-    for (let i = 0; i < events.length && pending.size; i++) {
-      const n = pending.get(events[i]);
-      if (!n) continue;
-      pending.delete(events[i]);
+    // A swapped event keeps its start: its place is found by binary search, not by walking 100k events.
+    for (const [old, n] of swaps) {
+      const s = msOf(old.start);
+      let lo = 0, hi = this.starts.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (this.starts[m] < s) lo = m + 1; else hi = m; }
+      let i = lo;
+      while (i < events.length && this.starts[i] === s && events[i] !== old) i++;
+      if (i >= events.length || events[i] !== old) i = events.indexOf(old);
+      if (i < 0) continue;
       events[i] = n;
       lines[i] = undefined;
     }
