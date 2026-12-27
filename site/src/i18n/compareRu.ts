@@ -16,7 +16,7 @@ export const compareRu = {
   'cmp.libass.arch': 'Нативный C / C++ (Десктоп: mpv, VLC, Aegisub)',
 
   'cmp.row.size': 'Размер бандла / Загрузка',
-  'cmp.par.size': '~35 КБ в gzip (Ноль зависимостей)',
+  'cmp.par.size': '70 КБ в gzip (Ноль зависимостей)',
   'cmp.jassub.size': '~2.5–5 МБ (WASM-бинарник + HarfBuzz + FreeType)',
   'cmp.libass.size': 'Н/Д (Встроенная системная библиотека)',
 

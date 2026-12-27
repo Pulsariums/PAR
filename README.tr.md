@@ -9,7 +9,7 @@
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml/badge.svg" /></a>
   <img alt="Sürüm" src="https://img.shields.io/github/package-json/v/Pulsariums/PAR?color=5b3df5" />
-  <img alt="Boyut: gzip ile yaklaşık 30 kB" src="https://img.shields.io/badge/gzip-~30%20kB-5b3df5" />
+  <img alt="Boyut: gzip ile yaklaşık 70 kB" src="https://img.shields.io/badge/gzip-~70%20kB-5b3df5" />
   <img alt="Sıfır bağımlılık" src="https://img.shields.io/badge/dependencies-0-brightgreen" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-typed-3178c6?logo=typescript&logoColor=white" />
 </p>
@@ -29,7 +29,7 @@ bir video adresiyle her etiketi denemek için [deneme alanını](https://pulsari
 
 | | |
 |---|---|
-| **Sıfır bağımlılık** | Gzip ile yaklaşık 30 kB. Saf TypeScript; çalışma zamanında paket ya da WASM indirmesi yok. |
+| **Sıfır bağımlılık** | Gzip ile yaklaşık 70 kB. Saf TypeScript; çalışma zamanında paket ya da WASM indirmesi yok. |
 | **DOM, SVG ve CSS** | Metin gerçek metin olarak kalır, çizimler SVG yoludur, harfleri tarayıcının kendi yazı motoru şekillendirir. |
 | **Tak ve çalıştır** | `create({ video, subtitle })`. Letterbox, yeniden boyutlandırma, oynat, duraklat ve sarma izlenir. |
 | **libass kurallarına yakın** | Etiket önceliği, `\t` sırası, karaoke zamanlaması ve PlayRes yedekleri libass'teki gibidir (tek istisna: hiç PlayRes'i olmayan betikler varsayılan olarak 1920x1080 olur; `defaultLayout: 'libass'` 384x288 verir). |
@@ -44,7 +44,7 @@ bir video adresiyle her etiketi denemek için [deneme alanını](https://pulsari
 <summary><b>ES modülü / paketleyici</b></summary>
 
 ```sh
-npm install pulsar-ass-renderer
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.2.0/pulsar-ass-renderer-0.2.0.tgz
 ```
 
 ```js
@@ -54,14 +54,16 @@ const assText = await (await fetch('episode.ass')).text();
 const par = create({ video: document.querySelector('video'), subtitle: assText });
 ```
 
-> Paket henüz npm'de değil. İlk sürüm yayımlanana kadar kaynaktan derleyin ([Katkı](CONTRIBUTING.md) sayfasına bakın).
+> Her sürüm [Releases](https://github.com/Pulsariums/PAR/releases) sayfasında bir dosyadır ve yayımlandıktan sonra değişmez. Güncellemek için yeni sürümün adresini kurun. Paket npm’de değil.
 </details>
 
 <details>
 <summary><b>Script etiketi (window.PAR)</b></summary>
 
+Paketin içindeki `dist/par.global.js` dosyasını kendi sayfanıza koyun:
+
 ```html
-<script src="https://unpkg.com/pulsar-ass-renderer/dist/par.global.js"></script>
+<script src="par.global.js"></script>
 <script>
   const par = PAR.create({ video: document.querySelector('video'), subtitle: assText });
 </script>
@@ -304,7 +306,7 @@ PAR farklı bir denge seçer: libass'i içine gömmez, çizimi tarayıcıya bır
 |---|---|---|
 | Yaklaşım | DOM, SVG ve CSS | WebAssembly'ye derlenmiş libass |
 | Dağıtılacak WASM dosyası | Yok | Var (bir de worker betiği) |
-| Boyut | Gzip ile yaklaşık 30 kB, sıfır bağımlılık | Daha büyük: derlenmiş kütüphaneyi taşır |
+| Boyut | Gzip ile yaklaşık 70 kB, sıfır bağımlılık | Daha büyük: derlenmiş kütüphaneyi taşır |
 | Framework | Gerekmez, saf TypeScript | Düz JS, her birinin kendi kurulumu var |
 | Çıktı | Gerçek DOM düğümleri ve SVG | Canvas üzerinde pikseller |
 | Glifi libass ile birebir çıktı | Hayır (yaklaşımlar yukarıda listeli) | Evet, libass kullanmanın amacı bu |

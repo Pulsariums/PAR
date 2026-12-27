@@ -16,7 +16,7 @@ export const compareTr = {
   'cmp.libass.arch': 'Yerel C / C++ (Masaüstü ikilisi: mpv, VLC, Aegisub)',
 
   'cmp.row.size': 'Paket Boyutu / İndirme',
-  'cmp.par.size': '~35 KB gzip (Sıfır harici bağımlılık)',
+  'cmp.par.size': '70 KB gzip (Sıfır harici bağımlılık)',
   'cmp.jassub.size': '~2.5–5 MB (WASM ikilisi + HarfBuzz + FreeType)',
   'cmp.libass.size': 'Yok (Masaüstü sistem kütüphanesi)',
 

@@ -9,7 +9,7 @@
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml/badge.svg" /></a>
   <img alt="Version" src="https://img.shields.io/github/package-json/v/Pulsariums/PAR?color=5b3df5" />
-  <img alt="Size: about 30 kB gzipped" src="https://img.shields.io/badge/gzip-~30%20kB-5b3df5" />
+  <img alt="Size: about 70 kB gzipped" src="https://img.shields.io/badge/gzip-~70%20kB-5b3df5" />
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-brightgreen" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-typed-3178c6?logo=typescript&logoColor=white" />
 </p>
@@ -29,7 +29,7 @@ with a built-in test card, your own video file or a video URL, without installin
 
 | | |
 |---|---|
-| **Zero dependencies** | About 30 kB gzipped. Plain TypeScript, no runtime packages, no WASM download. |
+| **Zero dependencies** | About 70 kB gzipped. Plain TypeScript, no runtime packages, no WASM download. |
 | **DOM, SVG and CSS** | Text stays real text, drawings are SVG paths, the browser's own text engine does the shaping. |
 | **Plug and play** | `create({ video, subtitle })`. Letterbox, resize, play, pause and seek are tracked. |
 | **libass semantics** | Tag precedence, `\t` ordering, karaoke timing and PlayRes fallbacks follow libass (one exception: scripts with no PlayRes at all default to 1920x1080; `defaultLayout: 'libass'` gives 384x288). |
@@ -44,7 +44,7 @@ with a built-in test card, your own video file or a video URL, without installin
 <summary><b>ES module / bundler</b></summary>
 
 ```sh
-npm install pulsar-ass-renderer
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.2.0/pulsar-ass-renderer-0.2.0.tgz
 ```
 
 ```js
@@ -54,14 +54,16 @@ const assText = await (await fetch('episode.ass')).text();
 const par = create({ video: document.querySelector('video'), subtitle: assText });
 ```
 
-> The package is not on npm yet. Until the first release is published, build from source (see [Contributing](CONTRIBUTING.md)).
+> Each version is a file on [Releases](https://github.com/Pulsariums/PAR/releases) and never changes once published. To update, install the address of the newer version. The package is not on npm.
 </details>
 
 <details>
 <summary><b>Script tag (window.PAR)</b></summary>
 
+Copy `dist/par.global.js` out of the package and host it with your page:
+
 ```html
-<script src="https://unpkg.com/pulsar-ass-renderer/dist/par.global.js"></script>
+<script src="par.global.js"></script>
 <script>
   const par = PAR.create({ video: document.querySelector('video'), subtitle: assText });
 </script>
@@ -304,7 +306,7 @@ PAR is a different trade-off: it does not embed libass, it renders with the brow
 |---|---|---|
 | Approach | DOM, SVG and CSS | libass compiled to WebAssembly |
 | WASM binary to ship | No | Yes (plus a worker script) |
-| Footprint | About 30 kB gzipped, zero dependencies | Larger: carries the compiled library |
+| Footprint | About 70 kB gzipped, zero dependencies | Larger: carries the compiled library |
 | Framework | None required, plain TypeScript | Plain JS, each with its own setup |
 | Output | Real DOM nodes and SVG | Pixels on a canvas |
 | Glyph-exact libass output | No (approximations are listed above) | Yes, that is the point of using libass |

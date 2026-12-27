@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 - **Zero-wait sprites** (canvas path, no new option): the frame path never builds or lowers a sprite, the look-ahead pins what later frames need and plans as far as the cache allows with exact sampling, the renderer holds a frame (or, with a `video`, buffers it briefly) instead of drawing it reduced or late; new `getMetrics().render` counters `missing`, `missedTotal`, `held`, `stalls`, `stallMs`, `deficitMs`. Benches `tools/bench/zs-stutter.mjs`. See docs/performance.md.
 - **WebAssembly stream coder** for XPAR / PAR (Rust, `rust/par-wasm`, embedded, lazy, silent TypeScript fallback, identical bytes, no format change): entropy decoding 1.7x, XPAR decode 1.3x end to end. `npm run build:wasm` / `check:wasm`, [docs/wasm.md](docs/wasm.md).

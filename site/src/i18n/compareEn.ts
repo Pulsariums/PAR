@@ -16,7 +16,7 @@ export const compareEn = {
   'cmp.libass.arch': 'Native C / C++ (Desktop binary: mpv, VLC, Aegisub)',
 
   'cmp.row.size': 'Bundle Size / Download',
-  'cmp.par.size': '~35 KB gzipped (Zero dependencies)',
+  'cmp.par.size': '70 KB gzipped (Zero dependencies)',
   'cmp.jassub.size': '~2.5–5 MB (WASM binary + HarfBuzz + FreeType)',
   'cmp.libass.size': 'N/A (Embedded desktop system library)',
 

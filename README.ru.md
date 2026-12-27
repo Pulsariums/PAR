@@ -9,7 +9,7 @@
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml/badge.svg" /></a>
   <img alt="Версия" src="https://img.shields.io/github/package-json/v/Pulsariums/PAR?color=5b3df5" />
-  <img alt="Размер: около 30 КБ в gzip" src="https://img.shields.io/badge/gzip-~30%20kB-5b3df5" />
+  <img alt="Размер: около 70 КБ в gzip" src="https://img.shields.io/badge/gzip-~70%20kB-5b3df5" />
   <img alt="Без зависимостей" src="https://img.shields.io/badge/dependencies-0-brightgreen" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-typed-3178c6?logo=typescript&logoColor=white" />
 </p>
@@ -29,7 +29,7 @@ PAR (Pulsar ASS Renderer) рисует субтитры Advanced SubStation Alph
 
 | | |
 |---|---|
-| **Ноль зависимостей** | Около 30 КБ в gzip. Чистый TypeScript, никаких пакетов в рантайме и загрузки WASM. |
+| **Ноль зависимостей** | Около 70 КБ в gzip. Чистый TypeScript, никаких пакетов в рантайме и загрузки WASM. |
 | **DOM, SVG и CSS** | Текст остаётся настоящим текстом, рисунки это SVG-контуры, буквы формирует собственный текстовый движок браузера. |
 | **Подключил и работает** | `create({ video, subtitle })`. Letterbox, изменение размера, пауза и перемотка отслеживаются. |
 | **Поведение как у libass** | Приоритет тегов, порядок `\t`, тайминг караоке и значения PlayRes по умолчанию повторяют libass (одно исключение: скрипты совсем без PlayRes по умолчанию получают 1920x1080; `defaultLayout: 'libass'` даёт 384x288). |
@@ -44,7 +44,7 @@ PAR (Pulsar ASS Renderer) рисует субтитры Advanced SubStation Alph
 <summary><b>ES-модуль / сборщик</b></summary>
 
 ```sh
-npm install pulsar-ass-renderer
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.2.0/pulsar-ass-renderer-0.2.0.tgz
 ```
 
 ```js
@@ -54,14 +54,16 @@ const assText = await (await fetch('episode.ass')).text();
 const par = create({ video: document.querySelector('video'), subtitle: assText });
 ```
 
-> Пакета в npm пока нет. До выхода первого релиза соберите его из исходников (см. [Участие в проекте](CONTRIBUTING.md)).
+> Каждая версия — файл на странице [Releases](https://github.com/Pulsariums/PAR/releases), после публикации он не меняется. Чтобы обновиться, установите адрес новой версии. В npm пакета нет.
 </details>
 
 <details>
 <summary><b>Тег script (window.PAR)</b></summary>
 
+Возьмите `dist/par.global.js` из пакета и разместите рядом со страницей:
+
 ```html
-<script src="https://unpkg.com/pulsar-ass-renderer/dist/par.global.js"></script>
+<script src="par.global.js"></script>
 <script>
   const par = PAR.create({ video: document.querySelector('video'), subtitle: assText });
 </script>
@@ -304,7 +306,7 @@ PAR выбирает другой компромисс: libass он не вкл�
 |---|---|---|
 | Подход | DOM, SVG и CSS | libass, скомпилированный в WebAssembly |
 | WASM-файл для поставки | Нет | Да (и скрипт воркера) |
-| Размер | Около 30 КБ в gzip, ноль зависимостей | Больше: внутри скомпилированная библиотека |
+| Размер | Около 70 КБ в gzip, ноль зависимостей | Больше: внутри скомпилированная библиотека |
 | Фреймворк | Не нужен, чистый TypeScript | Обычный JS, у каждого своя настройка |
 | Результат | Настоящие узлы DOM и SVG | Пиксели на canvas |
 | Вывод глиф в глиф как у libass | Нет (приближения перечислены выше) | Да, ради этого libass и берут |
