@@ -6,7 +6,7 @@ import type { Baked } from './bake';
 import { filterPx, filterUserSpace } from './filterSpace';
 import { Slots, type SlotProfile } from './layerSlots';
 import { pickShed, type Candidate } from './shed';
-import { makeSurface, type Sprite, type Surface } from './raster';
+import type { Sprite } from './raster';
 import type { DrawItem } from './types';
 
 export type CanvasMarkerOutcome = 'rendered' | 'shed' | 'skipped' | 'missing' | 'held' | 'unavailable';
@@ -71,8 +71,6 @@ export class CanvasLayer {
   demandPx = 0;
   private shedIds = new Set<string>();
   private profile: LayerProfile | null = null;
-  /** Bitmap the draw-time blur runs in (grow-only, reused): see `blurred`. */
-  private scratch: { c: Surface; ctx: CanvasRenderingContext2D; w: number; h: number } | null = null;
   /** The last frame that was really composed: same inputs mean the stage already shows them, and clear+draw again would only repaint. */
   private prevFrame: { runs: Run[]; resolved: Resolved; budget: number } | null = null;
   /** Optional diagnostics hook; unset in normal playback. */
@@ -298,58 +296,34 @@ export class CanvasLayer {
   }
 
   /**
-   * A draw-time `ctx.filter` blur straight onto the stage makes Chromium filter a layer the size of the whole stage for every such item
-   * (about 11 ms per small sprite on a 720p stage in software raster: an ending with a few dozen animated blurs stalls for seconds).
-   * The same drawImage, with the same transform and the same filter string, runs in a scratch bitmap that only covers the item's device
-   * bounds plus the blur tail; the result is copied onto the stage 1:1 in device space (current clip and globalAlpha apply there).
-   * The filter sees the same CTM up to a translation, so the pixels are the ones the direct draw produced.
+   * A draw-time `ctx.filter` blur makes Chromium filter a layer as large as the clip: with no clip that is the whole stage, for every
+   * such item (about 11 ms per small sprite on a 720p stage in software raster; an ending with a few hundred animated blurs stalled for
+   * seconds per frame). A device-space rectangle around the item plus its blur tail bounds that layer, so the cost follows the item's
+   * size. Same drawImage, same transform, same filter string: the pixels inside the rectangle are the ones the unclipped draw produced,
+   * and nothing of the blur reaches beyond 3 sigma.
    */
   private blurred(ctx: CanvasRenderingContext2D, sp: Sprite, dw: number, dh: number, filter: string, sigmaDev: number): void {
-    if (typeof ctx.getTransform !== 'function') { this.directBlur(ctx, sp, dw, dh, filter); return; }
-    const m = ctx.getTransform();
-    const xs = [m.e, m.a * dw + m.e, m.c * dh + m.e, m.a * dw + m.c * dh + m.e];
-    const ys = [m.f, m.b * dw + m.f, m.d * dh + m.f, m.b * dw + m.d * dh + m.f];
-    const pad = Math.ceil(3 * sigmaDev) + 2;
-    const W = ctx.canvas.width, H = ctx.canvas.height;
-    // Device box of the item and its tail, cut to the stage widened by the tail (what lies further out cannot reach a stage pixel).
-    const x0 = Math.max(Math.floor(Math.min(...xs)) - pad, -pad), y0 = Math.max(Math.floor(Math.min(...ys)) - pad, -pad);
-    const x1 = Math.min(Math.ceil(Math.max(...xs)) + pad, W + pad), y1 = Math.min(Math.ceil(Math.max(...ys)) + pad, H + pad);
-    const bw = x1 - x0, bh = y1 - y0;
-    if (!(bw > 0 && bh > 0)) return;
-    const sc = this.scratchOf(bw, bh);
-    if (!sc) { this.directBlur(ctx, sp, dw, dh, filter); return; } // no scratch surface: the direct (slow) draw
-    const s = sc.ctx;
-    s.setTransform(1, 0, 0, 1, 0, 0);
-    s.globalAlpha = 1;
-    s.clearRect(0, 0, bw, bh); // the scratch filter is always left at 'none'
-    s.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
-    s.filter = filter;
-    s.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
-    s.filter = 'none';
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.stateChange();
-    ctx.drawImage(sc.c as CanvasImageSource, 0, 0, bw, bh, x0, y0, bw, bh);
-  }
-
-  private directBlur(ctx: CanvasRenderingContext2D, sp: Sprite, dw: number, dh: number, filter: string): void {
+    const m = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+    ctx.save();
+    if (m) {
+      const xs = [m.e, m.a * dw + m.e, m.c * dh + m.e, m.a * dw + m.c * dh + m.e];
+      const ys = [m.f, m.b * dw + m.f, m.d * dh + m.f, m.b * dw + m.d * dh + m.f];
+      const pad = Math.ceil(3 * sigmaDev) + 2;
+      const x0 = Math.floor(Math.min(...xs)) - pad, y0 = Math.floor(Math.min(...ys)) - pad;
+      const x1 = Math.ceil(Math.max(...xs)) + pad, y1 = Math.ceil(Math.max(...ys)) + pad;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.beginPath();
+      ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      ctx.clip();
+      ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+      this.stateChange();
+    }
     ctx.filter = filter;
+    this.stateChange();
     ctx.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
     ctx.filter = 'none';
-  }
-
-  private scratchOf(w: number, h: number): { c: Surface; ctx: CanvasRenderingContext2D } | null {
-    const cur = this.scratch;
-    if (cur && cur.w >= w && cur.h >= h) return cur;
-    const nw = Math.max(w, cur?.w ?? 0), nh = Math.max(h, cur?.h ?? 0);
-    try {
-      const c = makeSurface(nw, nh);
-      const ctx = (c as HTMLCanvasElement).getContext('2d') as CanvasRenderingContext2D | null;
-      if (!ctx) return null;
-      this.scratch = { c, ctx, w: nw, h: nh };
-      return this.scratch;
-    } catch {
-      return null;
-    }
+    ctx.restore();
+    this.stateChange();
   }
 
   private fallbackItem(ctx: CanvasRenderingContext2D, it: DrawItem): void {

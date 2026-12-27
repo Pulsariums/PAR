@@ -1,7 +1,7 @@
 import type { PlateSpec, SpriteSpec } from './types';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-export type Surface = HTMLCanvasElement | OffscreenCanvas;
+type Surface = HTMLCanvasElement | OffscreenCanvas;
 
 /** Largest sprite side in device pixels (bigger glyphs are left to the DOM path). */
 export const MAX_SIDE = 2048;

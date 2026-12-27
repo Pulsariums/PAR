@@ -188,8 +188,6 @@ describe('canvas profiling', () => {
       drawImage: vi.fn(() => { filters.push('draw'); }), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), globalAlpha: 1,
       set filter(v: string) { filters.push(v); },
       get filter() { return ''; },
-      getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 10, f: 10 }),
-      canvas: { width: 1280, height: 720 },
     };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctxMock as unknown as CanvasRenderingContext2D);
     const layer = new CanvasLayer(new Overlay(document.body, 1));
@@ -197,8 +195,7 @@ describe('canvas profiling', () => {
     // sigma 1.5 layout units at stage scale 2, drawn at its own size class -> device blur 3 px; the padded plate supplies the tail.
     const blurred = { ...item(0.8), blur: 1.5, spec: { ...item().spec, animBlur: true, pad: 6 } };
     layer.draw([{ layer: 0, index: 0, items: [blurred] }], [[sprite]], Infinity);
-    // the filter wraps the one sprite draw (into the scratch); the scratch then lands on the stage without a filter
-    expect(filters).toEqual(['blur(3px)', 'draw', 'none', 'draw']);
+    expect(filters).toEqual(['blur(3px)', 'draw', 'none']);
     // identical inputs again: nothing repaints; a changed sigma does (and gets its own radius)
     ctxMock.drawImage.mockClear();
     layer.draw([{ layer: 0, index: 0, items: [{ ...blurred }] }], [[sprite]], Infinity);
@@ -206,7 +203,7 @@ describe('canvas profiling', () => {
     ctxMock.drawImage.mockClear();
     filters.length = 0;
     layer.draw([{ layer: 0, index: 0, items: [{ ...blurred, blur: 2 }] }], [[sprite]], Infinity);
-    expect(ctxMock.drawImage).toHaveBeenCalledTimes(2);
+    expect(ctxMock.drawImage).toHaveBeenCalledTimes(1);
     expect(filters[0]).toBe('blur(4px)');
   });
 });
