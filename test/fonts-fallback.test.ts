@@ -7,13 +7,16 @@ const face = (id: string, family: string, ratio: number, cov: number[]): PoolFac
   coverage: Uint32Array.from(cov),
 });
 
-describe('glyph fallback (libass sizes a fallback glyph by its own face)', () => {
+describe('glyph fallback (libass: same family first, then the system; sized by its own face)', () => {
   const latin = face('a', 'Latin', 0.55, [0x20, 0x7e]);
-  const cjk = face('b', 'CJK', 0.79, [0x3040, 0x30ff, 0x4e00, 0x9fff]);
-  it('returns the covering face with its own ratio for a code point the primary lacks', () => {
+  const cjk = face('b', 'Latin', 0.79, [0x3040, 0x30ff, 0x4e00, 0x9fff]); // a second face of the same family (a CJK subset file)
+  it('returns the same-family face that maps the code point, with its own ratio', () => {
     const r = resolveFallback([latin, cjk], 'a', 0x50d5, 0, false);
-    expect(r?.family).toContain('CJK');
+    expect(r?.faceId).toBe('b');
     expect(r?.ratio).toBe(0.79);
+  });
+  it('never picks a loaded face of another family (libass asks the system then)', () => {
+    expect(resolveFallback([latin, face('c', 'Other', 0.79, [0x4e00, 0x9fff])], 'a', 0x50d5, 0, false)).toBeNull();
   });
   it('returns null when the primary maps the code point, when no face maps it, or when coverage is unknown', () => {
     expect(resolveFallback([latin, cjk], 'a', 0x41, 0, false)).toBeNull();

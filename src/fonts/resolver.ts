@@ -134,16 +134,17 @@ const external = (env: ResolveEnv, css: string, names: string[], b: number, ital
 };
 
 /**
- * libass glyph fallback: a code point the resolved face does not map is drawn from another face that maps it, sized by that face's
- * own metrics (`ass_font_get_index` adds the face and `ass_face_set_size` sizes every face of the font from its own ascent+descent).
- * Returns the face to use, or null when the primary face covers it, its coverage is unknown, or no loaded face maps it (the browser's
- * own fallback then draws it, as before).
+ * libass glyph fallback (`ass_fontselect.c: ass_font_select`): a code point the resolved face does not map is first looked up in the
+ * other faces of the same family (any source), then in the player's default family, then the system picks a family. Loaded faces of
+ * other families are never chosen by libass, so they are not chosen here either: the browser's own system fallback stands in for
+ * libass's. The face found is sized by its own metrics (`ass_face_set_size` per face). Null when the primary covers the code point,
+ * its coverage is unknown, or no face of its family maps it.
  */
 export const resolveFallback = (faces: readonly PoolFace[], primaryId: string | null, cp: number, b: number, italic: boolean): Resolved | null => {
   if (primaryId === null) return null;
   const primary = faces.find((f) => f.id === primaryId);
   if (!primary?.coverage || hasCp(primary.coverage, cp)) return null;
-  const hits = faces.filter((f) => f.id !== primaryId && f.coverage && hasCp(f.coverage, cp));
+  const hits = faces.filter((f) => f.id !== primaryId && f.coverage && hasCp(f.coverage, cp) && f.families.some((n) => primary.families.includes(n)));
   if (!hits.length) return null;
   return fromFace({ hits, viaFamily: true }, b, italic, false);
 };

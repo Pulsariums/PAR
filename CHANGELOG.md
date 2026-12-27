@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-27
+
+### Fixed
+- Canvas sprites of fonts that finish loading after the first frame: the cached sprite plan of a still line kept the default size factor (karaoke particles in Agbalumo were 1.6x too large). The plan now follows a font generation.
+- Vertical metrics: loaded faces get `ascent-override` / `descent-override` / `line-gap-override` from the cell libass sizes with, on the page and in the sprite workers, so the baseline sits where libass puts it (fonts whose OS/2 win and hhea metrics differ sat 4-6 px low at 720p).
+- A sprite drawn as text before its bitmap is built keeps its blur (blurred particles and shadow lines flashed sharp).
+- Glyph fallback follows libass: only another face of the same family is used; other families are left to the system fallback (0.3.1 picked any loaded face, which changed the glyph shapes of missing Latin letters).
+
 ## [0.3.1] - 2026-12-27
 
 ### Fixed
