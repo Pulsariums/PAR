@@ -6,6 +6,23 @@ import type { StyleEnv } from '../render/textCss';
 import { colourCss, MIN_SIGMA_DEVICE, qSigma, qSize } from './quant';
 import type { PlateSpec, SpriteSpec } from './types';
 
+/**
+ * libass glyph fallback for a particle: when the resolved face maps none of the sprite's code points and one other loaded face maps
+ * them all, the sprite is drawn in that face at its own size (see `FragmentView.applyRuns`). Mixed text keeps the resolved face.
+ */
+const fallbackFace = (text: string, env: StyleEnv, st: TextState) => {
+  const fonts = env.fonts;
+  if (!fonts.fallback) return null;
+  const r = fonts.resolve(st.fn, st.b, st.i);
+  let pick: ReturnType<NonNullable<typeof fonts.fallback>> = null;
+  for (const ch of text) {
+    const f = fonts.fallback(r.faceId, ch.codePointAt(0)!, st.b, st.i);
+    if (!f || (pick && pick.family !== f.family)) return null;
+    pick = f;
+  }
+  return pick;
+};
+
 /** Counts of details this resolution left out (`CanvasStats.detailDropped`). */
 export interface Dropped { blur: number }
 
@@ -24,7 +41,7 @@ export const buildSpec = (
   animated: ReadonlySet<string>, dropped: Dropped, blurMax = 0,
 ): { spec: SpriteSpec; alpha: number; sigma: number } => {
   const f = env.devScale ?? 1;
-  const font = env.fonts.resolve(st.fn, st.b, st.i);
+  const font = fallbackFace(text, env, st) ?? env.fonts.resolve(st.fn, st.b, st.i);
   const l = layering(st, env, false);
   const bs = env.borderScale;
   const anim = animated.has('blur');

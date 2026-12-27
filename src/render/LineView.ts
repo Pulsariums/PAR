@@ -151,6 +151,9 @@ export class LineView {
       left: `${r3(anchor[0])}px`,
       top: `${r3(anchor[1])}px`,
       'max-width': `${r3(maxTextWidth(line.margins, env.layout) / (rx > 0 ? rx : 1))}px`,
+      // libass wraps at the margin width but never squeezes what cannot break (a drawing, one long word): the line is as wide as its
+      // ink and the alignment uses that width. Without this the box clamps to max-width and an5 centres a wide drawing off by the margins.
+      'min-width': 'min-content',
       transform: boxTransformCss(line.an, rx, base.fax, base.fay),
     };
     for (const p of this.plates) {

@@ -1,3 +1,4 @@
+import { hasCp } from './coverage';
 import { DEFAULT_RATIO } from './ratio';
 import { quoteFamily, type FontProbe } from './probe';
 import type { FontSourceKind, FontStatus } from './types';
@@ -130,4 +131,19 @@ const external = (env: ResolveEnv, css: string, names: string[], b: number, ital
     verified: verified || installed,
     syntheticBold: false, syntheticItalic: false, faceId: null,
   };
+};
+
+/**
+ * libass glyph fallback: a code point the resolved face does not map is drawn from another face that maps it, sized by that face's
+ * own metrics (`ass_font_get_index` adds the face and `ass_face_set_size` sizes every face of the font from its own ascent+descent).
+ * Returns the face to use, or null when the primary face covers it, its coverage is unknown, or no loaded face maps it (the browser's
+ * own fallback then draws it, as before).
+ */
+export const resolveFallback = (faces: readonly PoolFace[], primaryId: string | null, cp: number, b: number, italic: boolean): Resolved | null => {
+  if (primaryId === null) return null;
+  const primary = faces.find((f) => f.id === primaryId);
+  if (!primary?.coverage || hasCp(primary.coverage, cp)) return null;
+  const hits = faces.filter((f) => f.id !== primaryId && f.coverage && hasCp(f.coverage, cp));
+  if (!hits.length) return null;
+  return fromFace({ hits, viaFamily: true }, b, italic, false);
 };

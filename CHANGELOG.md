@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+### Fixed
+- Dense endings no longer stall: an animated `\blur` on the canvas path made Chromium filter a stage-sized layer for every item (11 ms each on a 720p stage). The filter is now bounded by a clip around the item and its blur tail (100 blurred particles: 1141 ms -> 11 ms in software raster, same pixels).
+- `ByteLru` uses an intrusive list: use and eviction are O(1). The per-time state cache of an ending scanned V8's deleted Map slots on every eviction.
+- Colours and alphas are read exactly like libass: any leading `&` and `H` is skipped (`\c&&HFE3205&&`), values are clamped to int32, no digits means 0, and `\alpha&HAABBGGRR&` sets all four alphas to its low byte.
+- Glyph fallback: a code point the resolved face does not map is drawn from a loaded face that maps it, sized by that face's own metrics (libass `ass_face_set_size` per face). Kanji in a Latin karaoke font were too small.
+- A drawing or a word wider than the margin width is no longer squeezed to it: the line is as wide as its ink and `\an` aligns with that width (a full-width `\an5` drawing was off by the margins).
+
 ## [0.3.0] - 2026-12-27
 
 ### Fixed

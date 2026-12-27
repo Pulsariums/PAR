@@ -11,7 +11,7 @@ import { defaultRegistry, type FontRegistry, type RegisteredFace } from './regis
 import { addMany, lowerKeys, toLoadedFont, toPoolFace, type Loaded } from './pool';
 import { shipFaces, type ShipFace } from './ship';
 import type { FontProvider } from './provider';
-import { resolveFont, type PoolFace, type Resolved } from './resolver';
+import { resolveFallback, resolveFont, type PoolFace, type Resolved } from './resolver';
 import type { AddFontOptions, AddFontsEntry, FontInput, FontSourceKind, FontSpec, LoadedFont } from './types';
 import { collectUsage, mergeUsage, styleUsage, type FontUse } from './usage';
 import { extractEmbeddedFiles } from './uudecode';
@@ -38,6 +38,7 @@ export class FontManager implements FontEnv {
   private readonly loaded = new Map<string, Loaded>();
   private readonly work = new WorkSet(() => this.schedule());
   private readonly cache = new Map<string, Resolved>();
+  private readonly fbCache = new Map<string, Resolved | null>();
   private readonly warns = new Set<string>();
   fontMap: Record<string, string> = {};
   embedded = true;
@@ -132,6 +133,17 @@ export class FontManager implements FontEnv {
     return r;
   }
 
+  fallback(faceId: string | null, cp: number, bold: number, italic: boolean): Resolved | null {
+    if (faceId === null) return null;
+    const key = `${faceId}\0${cp}\0${bold}\0${italic}`;
+    let r = this.fbCache.get(key);
+    if (r === undefined) {
+      if (this.fbCache.size > 20000) this.fbCache.clear();
+      this.fbCache.set(key, (r = resolveFallback(this.pool(), faceId, cp, bold, italic)));
+    }
+    return r;
+  }
+
   /** Faces the script needs are still loading: the renderer must not draw yet. */
   get blocking(): boolean {
     return this.gate > 0 || [...this.loaded.values()].some((l) => l.face.state === 'loading');
@@ -190,6 +202,7 @@ export class FontManager implements FontEnv {
       this.flushing = null;
       if (this.disposed) return;
       this.cache.clear();
+      this.fbCache.clear();
       this.faces = null;
       this.probe.clear();
       this.opts.onChange();

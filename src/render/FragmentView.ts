@@ -11,7 +11,8 @@ import { drawingToPath } from './drawingPath';
 import { platePaint, type PlatePaint, type Role } from './plates';
 import { plateTextCss } from './platesCss';
 import { SvgFilter } from './svgFilter';
-import { boxShadowCss, fontCss, paintCss, ringOf, xRatio, type Css, type StyleEnv } from './textCss';
+import { boxShadowCss, fontCss, fontPx, paintCss, ringOf, xRatio, type Css, type StyleEnv } from './textCss';
+import type { Resolved } from '../fonts/resolver';
 
 const EPS = 1e-4;
 const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
@@ -30,6 +31,13 @@ export class FragmentView {
   private readonly size: [number, number] = [0, 0];
   private fxCarve: SvgFilter | null = null;
   private fxBlur: SvgFilter | null = null;
+  /** Display text and the `\kf` overlay element (both carry the glyph-fallback runs). */
+  private text = '';
+  private ovEl: HTMLSpanElement | null = null;
+  /** Glyph-fallback runs for the current face (see `applyRuns`): spans sized by their own face, and the size they were set for. */
+  private runsKey: string | null = null;
+  private runSpans: Array<{ el: HTMLSpanElement; ratio: number }> = [];
+  private runSize = -1;
 
   /** `defs` creates the line's hidden SVG `<defs>` on first use (SVG filters live there). */
   constructor(private readonly frag: Fragment, wrapStyle: number, private readonly role: Role = 'all', private readonly defs?: () => SVGElement) {
@@ -40,6 +48,7 @@ export class FragmentView {
       return;
     }
     const text = displayText(frag.text, wrapStyle);
+    this.text = text;
     this.el.textContent = text;
     if (frag.karaoke?.type === 'kf' && (role === 'all' || role === 'fill')) {
       const ov = span('par-kf');
@@ -50,6 +59,7 @@ export class FragmentView {
       ov.style.setProperty('top', '0');
       ov.style.setProperty('white-space', 'inherit');
       this.el.appendChild(ov);
+      this.ovEl = ov;
       this.overlay = new CssWriter(ov);
     }
   }
@@ -131,6 +141,7 @@ export class FragmentView {
     else css = { ...fontCss(st, env), visibility: 'hidden' };
     if (kf) css.position = 'relative';
     this.w.set(css);
+    this.applyRuns(st, env);
     if (this.overlay && phase) {
       this.overlay.set({
         color: cssColor(st.c1, st.a1),
@@ -140,6 +151,50 @@ export class FragmentView {
         'text-decoration-line': css['text-decoration-line'],
         'clip-path': `inset(0 ${Math.round((1 - phase.fill) * 10000) / 100}% 0 0)`,
       });
+    }
+  }
+
+  /**
+   * libass glyph fallback: code points the resolved face does not map come from another loaded face that maps them, sized by that
+   * face's own ascent+descent (the browser would draw them in its fallback font at the primary face's CSS size: a decorative Latin
+   * font with tall metrics made the kanji of a karaoke line visibly smaller than libass). Only runs that need it get a span.
+   */
+  private applyRuns(st: TextState, env: StyleEnv): void {
+    const fonts = env.fonts;
+    if (!fonts.fallback || !this.text) return;
+    const r = fonts.resolve(st.fn, st.b, st.i);
+    const key = `${r.faceId}\0${st.b}\0${st.i}`;
+    if (key !== this.runsKey) {
+      const first = this.runsKey === null;
+      this.runsKey = key;
+      this.runSize = -1;
+      const runs: Array<{ text: string; res: Resolved | null }> = [];
+      for (const ch of this.text) {
+        const res = r.faceId === null ? null : fonts.fallback(r.faceId, ch.codePointAt(0)!, st.b, st.i);
+        const last = runs[runs.length - 1];
+        if (last && (last.res === res || (last.res !== null && res !== null && last.res.family === res.family))) last.text += ch;
+        else runs.push({ text: ch, res });
+      }
+      const plain = runs.every((x) => x.res === null);
+      if (plain && first) return; // the constructor already wrote the plain text
+      this.runSpans = [];
+      const nodes = (): Node[] => runs.map((x) => {
+        if (!x.res) return document.createTextNode(x.text);
+        const e = span('par-fb');
+        e.textContent = x.text;
+        e.style.setProperty('font-family', x.res.family);
+        e.style.setProperty('font-weight', String(x.res.weight));
+        e.style.setProperty('font-style', x.res.italic ? 'italic' : 'normal');
+        this.runSpans.push({ el: e, ratio: x.res.ratio });
+        return e;
+      });
+      this.el.replaceChildren(...nodes(), ...(this.ovEl ? [this.ovEl] : []));
+      if (this.ovEl) this.ovEl.replaceChildren(...nodes());
+    }
+    const size = fontPx(st);
+    if (size !== this.runSize) {
+      this.runSize = size;
+      for (const x of this.runSpans) x.el.style.setProperty('font-size', px(size * x.ratio));
     }
   }
 

@@ -4,6 +4,8 @@ import { resolveFont, type Resolved } from './resolver';
 /** What the renderer needs from the font layer: one synchronous, cached lookup per (name, bold, italic). */
 export interface FontEnv {
   resolve(fn: string, bold: number, italic: boolean): Resolved;
+  /** Face that draws code point `cp` when the resolved face `faceId` lacks it (libass glyph fallback); null = the face itself. */
+  fallback?(faceId: string | null, cp: number, bold: number, italic: boolean): Resolved | null;
 }
 
 /** Pool-less environment: only `fontMap` and system fonts (no loaded faces). Used where no FontManager exists. */
