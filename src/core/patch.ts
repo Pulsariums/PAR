@@ -6,6 +6,8 @@ import type { AssEvent, ParsedScript } from '../types/script';
 export interface ScriptPatch {
   script: ParsedScript;
   added: AssEvent[];
+  /** Old event => its replacement, when every change kept the event's times (a text edit): the time order is unchanged. */
+  swaps: Map<AssEvent, AssEvent> | null;
 }
 
 /** Lines of `text` in [from, to): start offsets. */
@@ -20,6 +22,20 @@ const lineStarts = (text: string, from: number, to: number): number[] => {
   return out;
 };
 
+const CHUNK = 65536;
+/** Common prefix and suffix lengths: 64 KB pieces compared whole (a memory compare), only the differing piece char by char. */
+export const commonEdges = (a: string, b: string): [number, number] => {
+  const n = Math.min(a.length, b.length);
+  let p = 0;
+  while (p + CHUNK <= n && a.substring(p, p + CHUNK) === b.substring(p, p + CHUNK)) p += CHUNK;
+  while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  const room = n - p;
+  let q = 0;
+  while (q + CHUNK <= room && a.substring(a.length - q - CHUNK, a.length - q) === b.substring(b.length - q - CHUNK, b.length - q)) q += CHUNK;
+  while (q < room && a.charCodeAt(a.length - 1 - q) === b.charCodeAt(b.length - 1 - q)) q++;
+  return [p, q];
+};
+
 const keyOf = (line: string): string | null => splitKeyValue(line)?.[0].toLowerCase() ?? null;
 
 /**
@@ -29,12 +45,8 @@ const keyOf = (line: string): string | null => splitKeyValue(line)?.[0].toLowerC
  * removed lines): the caller parses the whole text. The result equals `parseScript(next)`, apart from warnings.
  */
 export const patchScript = (prev: string, prevScript: ParsedScript, next: string): ScriptPatch | null => {
-  if (prev === next) return { script: prevScript, added: [] };
-  const n = Math.min(prev.length, next.length);
-  let p = 0;
-  while (p < n && prev.charCodeAt(p) === next.charCodeAt(p)) p++;
-  let q = 0;
-  while (q < n - p && prev.charCodeAt(prev.length - 1 - q) === next.charCodeAt(next.length - 1 - q)) q++;
+  if (prev === next) return { script: prevScript, added: [], swaps: new Map() };
+  const [p, q] = commonEdges(prev, next);
   // Whole lines around the change.
   const ls = prev.lastIndexOf('\n', p - 1) + 1;
   const oldEnd = prev.indexOf('\n', prev.length - q);
@@ -64,6 +76,7 @@ export const patchScript = (prev: string, prevScript: ParsedScript, next: string
   }
   const events = prevScript.events.slice();
   const added: AssEvent[] = [];
+  let swaps: Map<AssEvent, AssEvent> | null = new Map();
   const posOf = (index: number): number => {
     let lo = 0, hi = events.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (events[m].index < index) lo = m + 1; else hi = m; }
@@ -77,9 +90,13 @@ export const patchScript = (prev: string, prevScript: ParsedScript, next: string
     const parsed = parseDialogue(fields, splitKeyValue(line)![1], index);
     const at = posOf(index);
     const had = at < events.length && events[at].index === index;
-    if (typeof parsed === 'string') { if (had) events.splice(at, 1); continue; }
-    if (had) events[at] = parsed; else events.splice(at, 0, parsed);
+    if (typeof parsed === 'string') { if (had) { events.splice(at, 1); swaps = null; } continue; }
+    if (had) {
+      const old = events[at];
+      if (swaps && old.start === parsed.start && old.end === parsed.end && old.layer === parsed.layer) swaps.set(old, parsed); else swaps = null;
+      events[at] = parsed;
+    } else { events.splice(at, 0, parsed); swaps = null; }
     added.push(parsed);
   }
-  return { script: { ...prevScript, events }, added };
+  return { script: { ...prevScript, events }, added, swaps };
 };

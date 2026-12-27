@@ -35,3 +35,40 @@ describe('patchScript (an editor changing a few lines)', () => {
     expect(plain(patchScript(prev, prevScript, next)!.script)).toEqual(plain(parseScript(next)));
   });
 });
+
+import { commonEdges } from '../src/core/patch';
+
+describe('commonEdges', () => {
+  it('finds the common prefix and suffix across 64 KB pieces', () => {
+    const base = 'abcdefghij'.repeat(30000);
+    const next = base.slice(0, 150001) + 'XY' + base.slice(150003);
+    expect(commonEdges(base, next)).toEqual([150001, base.length - 150003]);
+    expect(commonEdges('same', 'same')).toEqual([4, 0]);
+    expect(commonEdges('aaa', 'aaaa')).toEqual([3, 0]);
+  });
+});
+
+import { Timeline } from '../src/core/Timeline';
+import { prepareLine } from '../src/anim/Prepared';
+
+describe('a text edit keeps the time order (Timeline.swapped)', () => {
+  it('returns the replaced event at the same times and keeps the other prepared lines', () => {
+    const head2 = head;
+    const prev = doc([line(0), line(1), line(2)]);
+    const s = parseScript(prev);
+    const prep = (e: typeof s.events[number]) => prepareLine(e, s.styles, s.info);
+    const tl = new Timeline(s.events.map(prep));
+    const next = prev.replace('line 1', 'line one');
+    const r = patchScript(prev, s, next)!;
+    expect(r.swaps?.size).toBe(1);
+    const t2 = tl.swapped(r.swaps!, (e) => prepareLine(e, r.script.styles, r.script.info));
+    expect(t2.visibleAt(1500).map((l) => l.event.text)).toEqual(['{\\b1}line one']);
+    expect(t2.visibleAt(500)[0]).toBe(tl.visibleAt(500)[0]);
+    expect(head2).toBeTruthy();
+  });
+  it('a time edit gives no swaps (the order is rebuilt)', () => {
+    const prev = doc([line(0), line(1)]);
+    const s = parseScript(prev);
+    expect(patchScript(prev, s, prev.replace('0:00:01.00,0:00:02.00', '0:00:01.50,0:00:02.00'))!.swaps).toBeNull();
+  });
+});

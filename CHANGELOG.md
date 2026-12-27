@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-27
+
+### Changed
+- Big scripts load lazily, like libass: override tags are parsed when a line is first drawn, and above 20 000 events lines are prepared on first use. A 112 905-line, 30 MB script is ready in 0.9 s instead of 2.1 s and holds 25 MB instead of 171 MB after load.
+- Font usage of big scripts is collected by a scan that folds only lines with `\fn`, `\r` or weight/italic tags (same result as the full walk).
+- Lines longer than 60 s are kept apart, so the active-line search no longer scans back over the longest line's whole span.
+
+### Fixed
+- Editing one line of a big script (`setScript` with text that changed inside Dialogue lines) re-parses only the changed lines and keeps the other lines' prepared state; a text edit keeps the time order without sorting again.
+- Overlay insertion is a binary search over the stage (was linear per inserted line).
+
 ## [0.3.3] - 2026-12-27
 
 ### Fixed

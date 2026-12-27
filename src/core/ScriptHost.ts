@@ -77,7 +77,7 @@ export class ScriptHost {
     if (patch) {
       // A few changed lines: the other events keep their prepared lines and their sprites, the fonts only learn the new lines.
       this.full = patch.script;
-      scene().setScript(this.full, true, true);
+      scene().setScript(this.full, true, true, patch.swaps);
       if (patch.added.length) fonts.extendUsage(scanUsage(patch.added, this.styles));
       return;
     }

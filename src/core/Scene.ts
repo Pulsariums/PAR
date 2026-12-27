@@ -444,15 +444,16 @@ export class Scene {
     this.logger?.mark({ id: line.event.id, index: line.event.index, mediaTime: this.markerMediaTime, generation: this.markerGeneration, epoch: this.markerEpoch, path: 'dom', start, end, outcome: 'rendered' });
   }
 
-  setScript(script: ParsedScript | null, preserveSprites = false, reuse = false): void {
+  setScript(script: ParsedScript | null, preserveSprites = false, reuse = false, swaps: ReadonlyMap<AssEvent, AssEvent> | null = null): void {
     // An edit of a few lines (see `ScriptHost.patch`): events that did not change keep their prepared line.
     const kept = new Map<AssEvent, PreparedLine>();
-    if (reuse) for (const l of this.timeline.preparedLines()) kept.set(l.event, l);
+    if (reuse && !swaps) for (const l of this.timeline.preparedLines()) kept.set(l.event, l);
     this.clear(preserveSprites);
     this.cache.clear();
     this.covers = null;
     const prep = (e: AssEvent): PreparedLine => kept.get(e) ?? prepareLine(e, script!.styles, script!.info);
     this.timeline = !script ? new Timeline([])
+      : swaps ? this.timeline.swapped(swaps, prep)
       : script.events.length > LAZY_PREPARE_LINES ? Timeline.lazy(script.events, prep)
       : new Timeline(script.events.map(prep));
   }

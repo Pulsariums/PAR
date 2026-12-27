@@ -59,6 +59,27 @@ export class Timeline {
     this.long = long;
   }
 
+  /**
+   * The same timeline with some events replaced by events of the same times (a text edit): no sort, the order stands.
+   * Unchanged lines keep their prepared line; replaced ones are prepared again on first use.
+   */
+  swapped(swaps: ReadonlyMap<AssEvent, AssEvent>, prep: (e: AssEvent) => PreparedLine): Timeline {
+    const t = Object.create(Timeline.prototype) as Timeline;
+    const events = this.events.slice();
+    const lines = this.lines.slice();
+    const self = t as unknown as { events: AssEvent[]; lines: (PreparedLine | undefined)[]; prep: (e: AssEvent) => PreparedLine; starts: number[]; ends: number[]; maxDuration: number; long: number[]; lastT: number; lastOut: PreparedLine[] };
+    const pending = new Map(swaps);
+    for (let i = 0; i < events.length && pending.size; i++) {
+      const n = pending.get(events[i]);
+      if (!n) continue;
+      pending.delete(events[i]);
+      events[i] = n;
+      lines[i] = undefined;
+    }
+    Object.assign(self, { events, lines, prep, starts: this.starts, ends: this.ends, maxDuration: this.maxDuration, long: this.long, lastT: -1, lastOut: [] });
+    return t;
+  }
+
   /** Events only: every line is prepared when a query first returns it (libass parses an event when it renders it). */
   static lazy(events: readonly AssEvent[], prep: (e: AssEvent) => PreparedLine): Timeline {
     return new Timeline(null, events, prep);
