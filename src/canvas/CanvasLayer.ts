@@ -305,6 +305,7 @@ export class CanvasLayer {
    * The filter sees the same CTM up to a translation, so the pixels are the ones the direct draw produced.
    */
   private blurred(ctx: CanvasRenderingContext2D, sp: Sprite, dw: number, dh: number, filter: string, sigmaDev: number): void {
+    if (typeof ctx.getTransform !== 'function') { this.directBlur(ctx, sp, dw, dh, filter); return; }
     const m = ctx.getTransform();
     const xs = [m.e, m.a * dw + m.e, m.c * dh + m.e, m.a * dw + m.c * dh + m.e];
     const ys = [m.f, m.b * dw + m.f, m.d * dh + m.f, m.b * dw + m.d * dh + m.f];
@@ -316,17 +317,11 @@ export class CanvasLayer {
     const bw = x1 - x0, bh = y1 - y0;
     if (!(bw > 0 && bh > 0)) return;
     const sc = this.scratchOf(bw, bh);
-    if (!sc) { // no scratch surface: the direct (slow) draw
-      ctx.filter = filter;
-      ctx.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
-      ctx.filter = 'none';
-      return;
-    }
+    if (!sc) { this.directBlur(ctx, sp, dw, dh, filter); return; } // no scratch surface: the direct (slow) draw
     const s = sc.ctx;
     s.setTransform(1, 0, 0, 1, 0, 0);
     s.globalAlpha = 1;
-    s.filter = 'none';
-    s.clearRect(0, 0, bw, bh);
+    s.clearRect(0, 0, bw, bh); // the scratch filter is always left at 'none'
     s.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0);
     s.filter = filter;
     s.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
@@ -334,6 +329,12 @@ export class CanvasLayer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.stateChange();
     ctx.drawImage(sc.c as CanvasImageSource, 0, 0, bw, bh, x0, y0, bw, bh);
+  }
+
+  private directBlur(ctx: CanvasRenderingContext2D, sp: Sprite, dw: number, dh: number, filter: string): void {
+    ctx.filter = filter;
+    ctx.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
+    ctx.filter = 'none';
   }
 
   private scratchOf(w: number, h: number): { c: Surface; ctx: CanvasRenderingContext2D } | null {

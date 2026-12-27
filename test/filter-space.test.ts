@@ -70,6 +70,8 @@ const makeContext = () => {
     set globalAlpha(a: number) { state.alpha = a; },
     get filter() { return state.filter; },
     set filter(v: string) { state.filter = v; filterSets.push(v); },
+    getTransform: () => { const [a, b, c, d, e, f] = state.matrix; return { a, b, c, d, e, f }; },
+    canvas: { width: 4096, height: 4096 },
   } as unknown as CanvasRenderingContext2D;
   let lost = false;
   return { ctx, draws, filterSets, setLost: (v: boolean) => { lost = v; } };
@@ -126,14 +128,30 @@ describe('CanvasLayer draw-time blur', () => {
     const blurred = { ...item(), blur: 1.5, spec: { ...item().spec, animBlur: true, pad } };
     layer.draw([{ layer: 0, index: 0, items: [blurred] }], [[sharp]], Infinity);
     layer.draw([{ layer: 1, index: 1, items: [{ ...blurred, id: 'other', key: 'k2' }] }], [[padded]], Infinity);
-    const [a, b] = fake.draws;
+    // Each blurred item is two draws: the sprite into the scratch (CTM translated by the scratch origin), then the scratch onto the
+    // stage 1:1 at that origin. The device placement of the sprite is the scratch CTM plus the scratch origin.
+    expect(fake.draws).toHaveLength(4);
+    const place = (i: number): [number, number] => {
+      const inner = fake.draws[i], outer = fake.draws[i + 1];
+      expect(outer.matrix).toEqual([1, 0, 0, 1, 0, 0]);
+      return [inner.matrix[4] + (outer.args[5] as number), inner.matrix[5] + (outer.args[6] as number)];
+    };
+    const a = place(0), b = place(2);
     // bitmap origins differ by exactly pad * f * s device px...
-    expect(a.matrix[4] - b.matrix[4]).toBe(12); // pad 6 * f 2 * s 1
-    expect(a.matrix[5] - b.matrix[5]).toBe(12);
-    // ...and the padded bitmap starts pad * f px earlier, so the same ink pixel lands on the same device pixel
-    // (one bitmap px = k * f = s stage/device px; the leading 1 px is the floor guard, identical in both).
-    expect(b.matrix[4] + (1 + pad * 2)).toBe(a.matrix[4] + 1);
-    expect(b.matrix[5] + (1 + pad * 2)).toBe(a.matrix[5] + 1);
+    expect(a[0] - b[0]).toBe(12); // pad 6 * f 2 * s 1
+    expect(a[1] - b[1]).toBe(12);
+    // ...and the padded bitmap starts pad * f px earlier, so the same ink pixel lands on the same device pixel.
+    expect(b[0] + (1 + pad * 2)).toBe(a[0] + 1);
+    expect(b[1] + (1 + pad * 2)).toBe(a[1] + 1);
+  });
+
+  it('runs the blur in a scratch bitmap no larger than the item plus its tail (never a stage-sized filter layer)', () => {
+    setFilterUserSpace(false);
+    const { layer, fake } = layerWith(2);
+    layer.draw([{ layer: 0, index: 0, items: [{ ...item(), blur: 1.5, spec: { ...item().spec, animBlur: true, pad: 6 } }] }], [[sprite()]], Infinity);
+    const outer = fake.draws[1];
+    // sprite 20x15 at k = 1 under f = 2 -> 40x30 device px, tail 3 * 3 + 2 = 11 px on every side
+    expect(outer.args.slice(3, 5)).toEqual([40 + 22, 30 + 22]);
   });
 });
 
