@@ -5,7 +5,7 @@ export interface FontFaceLike {
 }
 
 export interface FontHost {
-  create(family: string, data: ArrayBuffer, weight: number, italic: boolean): FontFaceLike;
+  create(family: string, data: ArrayBuffer, weight: number, italic: boolean, overrides?: Record<string, string>): FontFaceLike;
   add(face: FontFaceLike): void;
   remove(face: FontFaceLike): void;
 }
@@ -21,7 +21,7 @@ export const browserHost = (): FontHost | null => {
   const set = (typeof document !== 'undefined' ? (document as { fonts?: FontSetLike }).fonts : undefined) ?? null;
   if (typeof FF !== 'function' || !set) return null;
   return {
-    create: (family, data, weight, italic) => new FF(family, data, { weight: String(weight), style: italic ? 'italic' : 'normal', display: 'block' }),
+    create: (family, data, weight, italic, overrides = {}) => new FF(family, data, { weight: String(weight), style: italic ? 'italic' : 'normal', display: 'block', ...overrides }),
     add: (f) => { set.add(f); },
     remove: (f) => { set.delete(f); },
   };

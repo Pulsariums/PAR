@@ -130,7 +130,7 @@ export class SpritePool {
   private syncFaces(s: Slot): void {
     const want = this.book.wanted();
     const add: FaceData[] = [];
-    for (const [k, f] of want) if (!s.sent.has(k)) { add.push({ key: k, family: f.family, weight: f.weight, italic: f.italic, data: f.data.slice().buffer as ArrayBuffer }); s.sent.add(k); }
+    for (const [k, f] of want) if (!s.sent.has(k)) { add.push({ key: k, family: f.family, weight: f.weight, italic: f.italic, data: f.data.slice().buffer as ArrayBuffer, overrides: f.overrides }); s.sent.add(k); }
     const remove = [...s.sent].filter((k) => !want.has(k));
     remove.forEach((k) => s.sent.delete(k));
     if (add.length || remove.length) this.post(s, { op: 'fonts', add, remove }, add.map((a) => a.data));

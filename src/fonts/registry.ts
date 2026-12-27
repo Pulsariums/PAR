@@ -1,6 +1,6 @@
 import { browserHost, type FontFaceLike, type FontHost } from './host';
 import type { ParsedFace } from './loader';
-import { sizeRatio } from './ratio';
+import { metricOverrides, sizeRatio } from './ratio';
 
 export interface RegisteredFace {
   key: string;
@@ -63,7 +63,7 @@ export class FontRegistry {
     try {
       const d = parsed.data;
       const buf = d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) as ArrayBuffer;
-      entry.ff = host.create(face.family, buf, face.weight, face.italic);
+      entry.ff = host.create(face.family, buf, face.weight, face.italic, metricOverrides(parsed.info.metrics));
       await entry.ff.load();
       if (this.entries.get(face.key) !== entry) return;
       host.add(entry.ff);

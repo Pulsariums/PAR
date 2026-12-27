@@ -5,6 +5,8 @@ import { resolveFont, type Resolved } from './resolver';
 export interface FontEnv {
   resolve(fn: string, bold: number, italic: boolean): Resolved;
   /** Face that draws code point `cp` when the resolved face `faceId` lacks it (libass glyph fallback); null = the face itself. */
+  /** Bumped whenever the usable faces change (every cached resolution is stale then). */
+  readonly generation?: number;
   fallback?(faceId: string | null, cp: number, bold: number, italic: boolean): Resolved | null;
 }
 

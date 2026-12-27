@@ -1,7 +1,7 @@
 import type { SpriteSpec } from '../types';
 
 /** A font face the worker registers (`FontFace` from the bytes the main thread already loaded). */
-export interface FaceData { key: string; family: string; weight: number; italic: boolean; data: ArrayBuffer }
+export interface FaceData { key: string; family: string; weight: number; italic: boolean; data: ArrayBuffer; overrides?: Record<string, string> }
 
 /** `prio`: the worker builds the lowest first (the page sends the time the sprite is first drawn; a sprite a frame is waiting for goes before everything). */
 export interface Job { id: number; spec: SpriteSpec; prio: number }

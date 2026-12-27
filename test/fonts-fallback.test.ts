@@ -22,3 +22,16 @@ describe('glyph fallback (libass sizes a fallback glyph by its own face)', () =>
     expect(resolveFallback([latin, cjk], null, 0x50d5, 0, false)).toBeNull();
   });
 });
+
+import { metricOverrides } from '../src/fonts/ratio';
+
+describe('metric overrides (libass vertical metrics in the browser)', () => {
+  const m = { unitsPerEm: 1000, winAscent: 1200, winDescent: 600, hheaAscent: 1200, hheaDescent: -280, typoAscent: 1200, typoDescent: -280, bboxYMin: -300, bboxYMax: 1100 };
+  it('uses the win cell libass sizes with, and no line gap', () => {
+    expect(metricOverrides(m)).toEqual({ ascentOverride: '120%', descentOverride: '60%', lineGapOverride: '0%' });
+  });
+  it('falls back like sizeRatio (hhea when win is empty) and is empty without metrics', () => {
+    expect(metricOverrides({ ...m, winAscent: 0, winDescent: 0 })).toEqual({ ascentOverride: '120%', descentOverride: '28%', lineGapOverride: '0%' });
+    expect(metricOverrides(null)).toEqual({});
+  });
+});

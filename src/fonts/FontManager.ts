@@ -39,6 +39,8 @@ export class FontManager implements FontEnv {
   private readonly work = new WorkSet(() => this.schedule());
   private readonly cache = new Map<string, Resolved>();
   private readonly fbCache = new Map<string, Resolved | null>();
+  /** See `FontEnv.generation`. */
+  generation = 0;
   private readonly warns = new Set<string>();
   fontMap: Record<string, string> = {};
   embedded = true;
@@ -203,6 +205,7 @@ export class FontManager implements FontEnv {
       if (this.disposed) return;
       this.cache.clear();
       this.fbCache.clear();
+      this.generation++;
       this.faces = null;
       this.probe.clear();
       this.opts.onChange();

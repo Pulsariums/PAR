@@ -57,6 +57,8 @@ const isStill = (line: PreparedLine, animated: ReadonlySet<string>): boolean =>
 
 interface InvariantPlan {
   envDevScale: number;
+  /** Font generation the spec was resolved with: a face that loads later changes family, ratio and fallback. */
+  fontGen: number;
   spec: SpriteSpec;
   key: string;
   alpha: number;
@@ -77,7 +79,7 @@ export const specAt = (line: PreparedLine, t: number, env: LineEnv, animated: Re
   if (!line.hasTransitions) {
     const devScale = env.devScale ?? 1;
     const inv = invariantPlans.get(line);
-    if (inv && inv.envDevScale === devScale) return { spec: inv.spec, key: inv.key, alpha: inv.alpha, sigma: inv.sigma };
+    if (inv && inv.envDevScale === devScale && inv.fontGen === (env.fonts.generation ?? 0)) return { spec: inv.spec, key: inv.key, alpha: inv.alpha, sigma: inv.sigma };
   }
   const st = cachedStates(line, t, env.styles)[0];
   const { spec, alpha, sigma } = buildSpec(line.event.fragments[0].text, line.plated, st, env, line.kerning, animated, dropped, blurEnvelope(line));
@@ -92,12 +94,14 @@ export const planLine = (line: PreparedLine, t: number, env: LineEnv, animated: 
   if (!line.hasTransitions) {
     const devScale = env.devScale ?? 1;
     let inv = invariantPlans.get(line);
-    if (!inv || inv.envDevScale !== devScale) {
+    const fontGen = env.fonts.generation ?? 0;
+    if (!inv || inv.envDevScale !== devScale || inv.fontGen !== fontGen) {
       const st = cachedStates(line, 0, env.styles)[0];
       const { spec, alpha, sigma } = buildSpec(line.event.fragments[0].text, line.plated, st, env, line.kerning, animated, dropped, blurEnvelope(line));
       const xr = xRatio(st);
       inv = {
         envDevScale: devScale,
+        fontGen,
         spec,
         key: specKey(spec),
         alpha,

@@ -1,7 +1,7 @@
 import { cssFamilies } from '../../fonts/resolver';
 import type { SpriteSpec } from '../types';
 
-export interface FaceInfo { key: string; family: string; weight: number; italic: boolean; data: Uint8Array }
+export interface FaceInfo { key: string; family: string; weight: number; italic: boolean; data: Uint8Array; overrides?: Record<string, string> }
 
 /** A single font above this size stays on the main thread (its sprites are built there). */
 export const MAX_FACE = 24 << 20;
