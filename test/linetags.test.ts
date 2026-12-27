@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { fadeAlphaAt } from '../src/anim/LineAnim';
 import { parseDrawing } from '../src/parser/DrawingParser';
 import { parseText } from '../src/parser/TextParser';
 import { clipPathCss } from '../src/render/clipCss';
@@ -69,5 +70,22 @@ describe('drawings', () => {
     expect(clipPathCss({ inverse: true, rect: [1, 2, 3, 4] })).toMatch(/^path\(evenodd, "M -1000000 .* M 1 2 H 3 V 4 H 1 Z"\)$/);
     expect(clipPathCss({ inverse: false, drawing: 'm 0 0 l 4 0 4 4', scale: 2 })).toBe('path("M 0 0 L 2 0 L 2 2 Z")');
     expect(clipPathCss(undefined)).toBe('none');
+  });
+});
+
+describe('\\fad and \\fade read alike (libass)', () => {
+  it('2 arguments are the simple fade and 7 the complex one under either name', () => {
+    expect(tags('{\\fade(100,200)}a')).toMatchObject({ fad: [100, 200] });
+    expect(tags('{\\fad(255,0,255,0,1,2,3)}a')).toMatchObject({ fade: [255, 0, 255, 0, 1, 2, 3] });
+    expect(tags('{\\fade(1,2,3)\\fad(4,5)}a')).toMatchObject({ fad: [4, 5] });
+  });
+});
+
+describe('\\fade with t1 = t4 = -1 (libass: relative times)', () => {
+  it('fades in to t2 and out over the last t3 ms', () => {
+    const lt = tags('{\\fade(255,0,255,-1,100,200,-1)}a');
+    expect(fadeAlphaAt(lt, 0, 1000)).toBe(255);
+    expect(fadeAlphaAt(lt, 500, 1000)).toBe(0);
+    expect(fadeAlphaAt(lt, 1000, 1000)).toBe(255);
   });
 });

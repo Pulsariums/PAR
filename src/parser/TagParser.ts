@@ -97,8 +97,11 @@ const lineTag = (tag: RawTag, line: LineTags): boolean => {
     case 'pos': if (nums?.length === 2 && !positioned) line.pos = [nums[0], nums[1]]; return true;
     case 'move': if ((nums?.length === 4 || nums?.length === 6) && !positioned) line.move = nums; return true;
     case 'org': if (nums?.length === 2 && !line.org) line.org = [nums[0], nums[1]]; return true;
-    case 'fad': if (nums?.length === 2 && !faded) line.fad = [nums[0], nums[1]]; return true;
-    case 'fade': if (nums?.length === 7 && !faded) line.fade = nums; return true;
+    // libass reads \fad and \fade alike: 2 arguments are the simple fade, 7 the complex one, any other count is skipped.
+    case 'fad': case 'fade':
+      if (!faded && nums?.length === 2) line.fad = [nums[0], nums[1]];
+      else if (!faded && nums?.length === 7) line.fade = nums;
+      return true;
     case 'clip': case 'iclip': {
       const c = parseClip(tag.arg, name === 'iclip');
       if (c?.drawing !== undefined) line.vclip ??= c; // libass: the first vector clip wins

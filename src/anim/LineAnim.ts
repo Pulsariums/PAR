@@ -125,6 +125,8 @@ export const fadeAlphaAt = (tags: LineTags, t: number, durationMs: number): numb
   }
   if (tags.fade) {
     const [a1, a2, a3, t1, t2, t3, t4] = tags.fade;
+    // libass: t1 = t4 = -1 makes the times relative like \fad (fade in to t2, fade out over the last t3 ms).
+    if (t1 === -1 && t4 === -1) return interpolateAlpha(t, 0, t2, durationMs - t3, durationMs, a1, a2, a3);
     return interpolateAlpha(t, t1, t2, t3, t4, a1, a2, a3);
   }
   return 0;

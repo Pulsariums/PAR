@@ -79,14 +79,14 @@ describe('canvas profiling', () => {
     layer.draw([{ layer: 0, index: 0, items: [item(0.3), item(0.7)] }], [[sprite, sprite]]);
     expect(ctx.save).not.toHaveBeenCalled();
     expect(ctx.restore).not.toHaveBeenCalled();
-    expect(layer.operationCounts()).toEqual({ drawImages: 2, drawOps: 3, stateChanges: 9 });
+    expect(layer.operationCounts()).toEqual({ drawImages: 2, drawOps: 3, stateChanges: 5 });
 
     const clipped = { ...item(), clip: [{ d: '', evenodd: false, rect: [0, 0, 30, 40] as [number, number, number, number] }] };
     layer.draw([{ layer: 0, index: 0, items: [clipped] }], [[sprite]]);
     expect(ctx.save).toHaveBeenCalledTimes(1);
     expect(ctx.restore).toHaveBeenCalledTimes(1);
     expect(ctx.clip).toHaveBeenCalledTimes(1);
-    expect(layer.operationCounts()).toEqual({ drawImages: 1, drawOps: 2, stateChanges: 8 });
+    expect(layer.operationCounts()).toEqual({ drawImages: 1, drawOps: 2, stateChanges: 6 });
   });
 
   it('preserves transforms, alpha, clip isolation and draw order across mixed frames', () => {

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-27
+
+### Added
+- `noteTextEdit(prev, next, prefix, suffix)`: an editor that knows which range of the text it replaced says so, and the next `setSubtitle(next)` finds the changed lines without comparing two 30 MB texts.
+
+### Changed
+- `\fad` and `\fade` are read alike, as libass does: 2 arguments are the simple fade and 7 the complex one under either name (`\fade(a,b)` was ignored); a complex fade with `t1 = t4 = -1` uses relative times like libass.
+- Canvas: each sprite is placed with one `setTransform` (the product of scale, rotation about the origin, box offset, shear and sprite offset) instead of up to seven transform calls.
+- The warm plan keeps a list of the wanted sprites the cache does not hold (told by the cache on stores and evictions) instead of scanning every wanted sprite every frame.
+- The per-frame text state cache is keyed by a short number per line signature instead of the whole signature string.
+
 ## [0.3.4] - 2026-12-27
 
 ### Changed

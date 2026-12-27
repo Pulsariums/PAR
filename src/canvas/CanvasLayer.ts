@@ -248,33 +248,28 @@ export class CanvasLayer {
     const f = this.slots.f;
     const s = it.size / it.spec.size;
     const rxScale = (it.rx && it.spec.rx) ? it.rx / it.spec.rx : 1;
-    ctx.setTransform(f, 0, 0, f, 0, 0);
-    this.stateChange();
     // Transform and alpha are set for every item; only clipping needs a saved state.
     const clipped = it.clip.length > 0;
     if (clipped) {
+      ctx.setTransform(f, 0, 0, f, 0, 0);
       ctx.save();
       this.stateChange();
+      for (const c of it.clip) this.clip(ctx, c);
     }
-    for (const c of it.clip) this.clip(ctx, c);
-    // Rotation about `org`: with \frz 0 the translate-rotate-translate triplet is the exact identity (a translate and its inverse
-    // cancel in floating point), so it is skipped — fewer state changes on the many still frames of a dense ending, pixel for pixel.
+    // The whole placement as one matrix, the product of the steps the DOM path applies (scale, rotation about `org`, box top-left,
+    // shear, sprite offset): one setTransform per item instead of up to seven calls. With \frz 0 the rotation step is the identity.
+    let a = f, b = 0, c = 0, d = f, e = 0, g = 0;
+    const move = (x: number, y: number) => { e += a * x + c * y; g += b * x + d * y; };
     if (it.rot !== 0) {
-      ctx.translate(it.org[0], it.org[1]);
-      this.stateChange();
-      ctx.rotate(it.rot * DEG);
-      this.stateChange();
-      ctx.translate(-it.org[0], -it.org[1]);
-      this.stateChange();
+      move(it.org[0], it.org[1]);
+      const r = it.rot * DEG, cos = Math.cos(r), sin = Math.sin(r);
+      [a, b, c, d] = [a * cos + c * sin, b * cos + d * sin, c * cos - a * sin, d * cos - b * sin];
+      move(-it.org[0], -it.org[1]);
     }
-    // Box top-left (after alignment); the shear pivots there like the DOM path's box transform.
-    ctx.translate(it.anchor[0] - it.ax * sp.boxW * s * rxScale, it.anchor[1] - it.ay * it.size);
-    this.stateChange();
-    if (it.shx !== 0 || it.shy !== 0) {
-      ctx.transform(1, it.shy, it.shx, 1, 0, 0);
-      this.stateChange();
-    }
-    ctx.translate(sp.ox * s * rxScale, sp.oy * s);
+    move(it.anchor[0] - it.ax * sp.boxW * s * rxScale, it.anchor[1] - it.ay * it.size);
+    if (it.shx !== 0 || it.shy !== 0) [a, b, c, d] = [a + c * it.shy, b + d * it.shy, a * it.shx + c, b * it.shx + d];
+    move(sp.ox * s * rxScale, sp.oy * s);
+    ctx.setTransform(a, b, c, d, e, g);
     this.stateChange();
     ctx.globalAlpha = Math.min(1, Math.max(0, it.alpha));
     this.stateChange();

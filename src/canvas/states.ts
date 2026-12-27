@@ -65,9 +65,26 @@ const estimateBytes = (states: TextState[]): number => ENTRY_BYTES * states.leng
 
 const cache = new ByteLru<string, TextState[]>(16 << 20);
 
+/**
+ * A short number for each distinct signature, so the per-frame key is a few characters: a frame-by-frame ending asks for
+ * a thousand lines every frame, and a key that carries the whole signature is copied and hashed again on every ask.
+ */
+let sigNumbers = new Map<string, number>();
+let generation = 0;
+const sigIds = new WeakMap<PreparedLine, { gen: number; id: number }>();
+const sigId = (line: PreparedLine): number => {
+  const hit = sigIds.get(line);
+  if (hit && hit.gen === generation) return hit.id;
+  const sig = lineSig(line);
+  let id = sigNumbers.get(sig);
+  if (id === undefined) sigNumbers.set(sig, (id = sigNumbers.size));
+  sigIds.set(line, { gen: generation, id });
+  return id;
+};
+
 /** The states of `line` at integer-ms `t`, evaluated once per distinct (structure, styles-map, t) for the whole canvas pass. */
 export const cachedStates = (line: PreparedLine, t: number, styles: Map<string, AssStyle>): TextState[] => {
-  const key = line.hasTransitions ? `${idOf(styles)}|${lineSig(line)}|${t}` : `${idOf(styles)}|${lineSig(line)}`;
+  const key = line.hasTransitions ? `${idOf(styles)}|${sigId(line)}|${t}` : `${idOf(styles)}|${sigId(line)}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const states = evalStates(line, line.hasTransitions ? t : 0, styles);
@@ -76,4 +93,8 @@ export const cachedStates = (line: PreparedLine, t: number, styles: Map<string, 
 };
 
 /** Script / font / layout changed: drop every cached evaluation (explicit invalidation contract). */
-export const resetStates = (): void => cache.clear();
+export const resetStates = (): void => {
+  cache.clear();
+  sigNumbers = new Map();
+  generation++;
+};

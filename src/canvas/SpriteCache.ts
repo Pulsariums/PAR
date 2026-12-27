@@ -17,6 +17,8 @@ interface Held<S> { s: S | null; bytes: number }
  * A failed build is remembered as `null` so it is not retried every frame. Keys are content keys (see `specKey`), so the cache stays
  * valid across seeks; it is cleared when fonts or the raster scale change.
  */
+export interface CacheWatch { stored(key: string): void; dropped(key: string): void; cleared(): void }
+
 export class SpriteCache<S extends Sized> {
   private readonly lru: ByteLru<string, S | null>;
   private readonly pinned = new Map<string, Held<S>>();
@@ -28,10 +30,12 @@ export class SpriteCache<S extends Sized> {
   prewarmed = 0;
   /** Evicted ImageBitmaps wait here until `sweep`: one may still be in the list of the frame being drawn, and drawing a closed bitmap throws. */
   private readonly graveyard: Array<{ close: () => void }> = [];
+  /** Told when a key is stored, evicted or everything is dropped (the warm plan keeps its list of missing sprites from this). */
+  watch: CacheWatch | null = null;
 
   constructor(capBytes: number) {
     this.cap = capBytes;
-    this.lru = new ByteLru<string, S | null>(capBytes, (_k, s) => { if (s?.canvas) this.release(s.canvas); });
+    this.lru = new ByteLru<string, S | null>(capBytes, (k, s) => { if (s?.canvas) this.release(s.canvas); this.watch?.dropped(k); });
   }
 
   /** Frees an evicted bitmap: a canvas is shrunk to nothing now, an ImageBitmap (built by a worker) is closed at the next `sweep`. */
@@ -79,6 +83,7 @@ export class SpriteCache<S extends Sized> {
     this.misses++;
     const s = build();
     this.lru.set(key, s, s ? s.bytes : 16);
+    this.watch?.stored(key);
     return s;
   }
 
@@ -100,6 +105,7 @@ export class SpriteCache<S extends Sized> {
 
   private add(key: string, s: S | null, pin: boolean): void {
     const bytes = s ? s.bytes : 16;
+    this.watch?.stored(key);
     if (!pin) { this.lru.set(key, s, bytes); return; }
     this.reservePin(bytes);
     this.pinned.set(key, { s, bytes });
@@ -153,6 +159,7 @@ export class SpriteCache<S extends Sized> {
   }
 
   clear(): void {
+    this.watch?.cleared();
     for (const p of this.pinned.values()) if (p.s?.canvas) this.release(p.s.canvas);
     this.pinned.clear();
     this.pinBytes = 0;

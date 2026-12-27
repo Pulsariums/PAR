@@ -23,8 +23,21 @@ const lineStarts = (text: string, from: number, to: number): number[] => {
 };
 
 const CHUNK = 65536;
+
+let hint: { prev: string; next: string; edges: [number, number] } | null = null;
+
+/**
+ * An editor that made `next` from `prev` by replacing text between the first `prefix` and the last `suffix` characters can say
+ * so: the next `setSubtitle(next)` after `prev` then finds the changed lines without comparing the two texts. Only that exact
+ * pair of strings uses the hint, and a wrong range is the caller's error (the outside must be equal).
+ */
+export const noteTextEdit = (prev: string, next: string, prefix: number, suffix: number): void => {
+  hint = prefix >= 0 && suffix >= 0 && prefix + suffix <= Math.min(prev.length, next.length) ? { prev, next, edges: [prefix, suffix] } : null;
+};
+
 /** Common prefix and suffix lengths: 64 KB pieces compared whole (a memory compare), only the differing piece char by char. */
 export const commonEdges = (a: string, b: string): [number, number] => {
+  if (hint && hint.prev === a && hint.next === b) return hint.edges;
   const n = Math.min(a.length, b.length);
   let p = 0;
   while (p + CHUNK <= n && a.substring(p, p + CHUNK) === b.substring(p, p + CHUNK)) p += CHUNK;

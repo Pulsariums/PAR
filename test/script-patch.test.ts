@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { patchScript } from '../src/core/patch';
+import { commonEdges, noteTextEdit, patchScript } from '../src/core/patch';
+import { prepareLine } from '../src/anim/Prepared';
+import { Timeline } from '../src/core/Timeline';
 import { parseScript } from '../src/parser/ScriptParser';
 
 const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`;
@@ -36,7 +38,6 @@ describe('patchScript (an editor changing a few lines)', () => {
   });
 });
 
-import { commonEdges } from '../src/core/patch';
 
 describe('commonEdges', () => {
   it('finds the common prefix and suffix across 64 KB pieces', () => {
@@ -48,8 +49,6 @@ describe('commonEdges', () => {
   });
 });
 
-import { Timeline } from '../src/core/Timeline';
-import { prepareLine } from '../src/anim/Prepared';
 
 describe('a text edit keeps the time order (Timeline.swapped)', () => {
   it('returns the replaced event at the same times and keeps the other prepared lines', () => {
@@ -70,5 +69,18 @@ describe('a text edit keeps the time order (Timeline.swapped)', () => {
     const prev = doc([line(0), line(1)]);
     const s = parseScript(prev);
     expect(patchScript(prev, s, prev.replace('0:00:01.00,0:00:02.00', '0:00:01.50,0:00:02.00'))!.swaps).toBeNull();
+  });
+});
+
+
+describe('noteTextEdit', () => {
+  it('gives the edges of that exact pair without comparing, and nothing else', () => {
+    const a = 'x'.repeat(10) + 'abc' + 'y'.repeat(10);
+    const b = 'x'.repeat(10) + 'abcd' + 'y'.repeat(10);
+    noteTextEdit(a, b, 5, 5);
+    expect(commonEdges(a, b)).toEqual([5, 5]);
+    expect(commonEdges(a, a + 'z')).toEqual([a.length, 0]);
+    noteTextEdit(a, b, 20, 20);
+    expect(commonEdges(a, b)).toEqual([13, 10]);
   });
 });
