@@ -1,3 +1,4 @@
+import { initBench } from './bench';
 import { initConvert } from './convert';
 import { initHero } from './hero';
 import { initI18n, onLang, t } from './i18n/i18n';
@@ -21,6 +22,7 @@ initTheme();
 initRouting();
 initConvert(document.getElementById('convert-root') as HTMLElement);
 initStudio(document.getElementById('studio-root') as HTMLElement);
+initBench(document.getElementById('bench-root') as HTMLElement);
 initI18n();
 renderFeatures();
 onLang(renderFeatures);

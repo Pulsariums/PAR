@@ -1,3 +1,4 @@
+import { benchTr } from './benchTr';
 import { convertTr } from './convertTr';
 import { watchTr } from './watchTr';
 import { libTr } from './libTr';
@@ -37,7 +38,7 @@ export const tr: Dict = {
   'fonts.added': '{n} font eklendi.', 'fonts.error': '{name}: {error}',
   'fonts.how': 'Denemek için: "Fonts: user-supplied" ön ayarını açın, sonra "Üretilen test fontunu yükle"ye basın. Satırlar yedek fonttan dolu çubuklara, etiketleri eksikten kullanıcıya geçer.',
   'st.embedded': 'Gömülü', 'st.user': 'Kullanıcı', 'st.local': 'Yüklü', 'st.system': 'Sistem', 'st.missing': 'Eksik',
-  'docs.title': 'Belgeler', 'docs.install': 'Kurulum', 'docs.use': 'Kullanım', 'docs.read': 'Daha fazlası', 'docs.issues': 'Sorun bildir',
+  'docs.title': 'Nasıl kullanılır', 'docs.api': 'Yazı tipi, kare hızı, güncelleme', 'docs.bench': 'Dosyanı ölç', 'docs.benchText': 'Aşağıdaki tezgâh altyazının ağır bölümlerini oynatır, kareleri libass ile karşılaştırır ve sayıları JSON olarak verir. Aynı ölçüm başsız da başlatılabilir:', 'docs.install': 'Kurulum', 'docs.use': 'Kullanım', 'docs.read': 'Daha fazlası', 'docs.issues': 'Sorun bildir',
   'foot.note': 'Bu depodaki yerel PAR kaynağıyla çizilir.',
   ...libTr,
   ...studioPanelsTr,
@@ -48,4 +49,5 @@ export const tr: Dict = {
   'w.settings': 'Ayarlar',
   ...studioTr,
   ...compareTr,
+  ...benchTr,
 };

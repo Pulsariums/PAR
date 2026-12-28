@@ -1,14 +1,12 @@
 import { ADVANCED_HTML } from './advanced';
-import { LAYOUT_HTML, METRICS_HTML } from './panelsMarkup';
+import { LAYOUT_HTML } from './panelsMarkup';
 import { EDITOR_HTML, FONTS_HTML } from './labPanels';
-import { ANALYZE_HTML } from './analyze/ui';
 import { OPTIMIZE_HTML } from './optimize/ui';
-import { PERF_HTML } from './perf/ui';
 import { REFERENCE_HTML } from './reference';
 import { transportMarkup } from './transportMarkup';
 
-const SHELVES = ['Videos', 'Subs', 'Fonts', 'Opt'] as const;
-const KEY = { Videos: 'st.videos', Subs: 'st.subs', Fonts: 'st.fonts', Opt: 'st.optTab' } as const;
+const SHELVES = ['Videos', 'Subs', 'Fonts'] as const;
+const KEY = { Videos: 'st.videos', Subs: 'st.subs', Fonts: 'st.fonts' } as const;
 
 /** Static markup of the Studio (ids use the `st` prefix; shelves, export panel and the two collapsible panels are filled by the studio modules). */
 export const STUDIO_HTML = `
@@ -18,7 +16,6 @@ export const STUDIO_HTML = `
     <button type="button" data-view="watch" aria-pressed="true" data-i18n="st.view.watch"></button>
     <button type="button" data-view="lab" aria-pressed="false" data-i18n="st.view.lab"></button>
   </div>
-  <button type="button" class="icon-btn" id="stTheme" data-i18n-attr="aria-label:theme.toggle,title:theme.toggle" aria-label="Toggle theme">◐</button>
 </div>
 <p class="lead sm" data-i18n="st.sub"></p>
 <div class="st" id="st" data-view="watch">
@@ -36,7 +33,6 @@ export const STUDIO_HTML = `
     ${transportMarkup()}
   </div>
   <div class="st-side">
-    <section class="st-panel" id="stMonitor"></section>
     <div class="seg block st-tabs" role="tablist" data-i18n-attr="aria-label:st.shelves">
       ${SHELVES.map((s, i) => `<button type="button" role="tab" id="stTab${s}" data-shelf="${s}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" aria-controls="stShelf${s}" data-i18n="${KEY[s]}"></button>`).join('')}
     </div>
@@ -47,6 +43,6 @@ export const STUDIO_HTML = `
     <div class="st-lab">${ADVANCED_HTML}</div>
     <div id="stFontPrompt" class="fontprompt"></div>
     <p class="hint" data-i18n="st.keys"></p>
-    <div class="st-lab">${EDITOR_HTML}${OPTIMIZE_HTML}${ANALYZE_HTML}${FONTS_HTML}${METRICS_HTML}${PERF_HTML}${LAYOUT_HTML}${REFERENCE_HTML}</div>
+    <div class="st-lab">${EDITOR_HTML}${OPTIMIZE_HTML}${FONTS_HTML}${LAYOUT_HTML}${REFERENCE_HTML}</div>
   </div>
 </div>`;

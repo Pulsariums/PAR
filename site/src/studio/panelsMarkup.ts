@@ -1,10 +1,4 @@
-/** The two collapsible panels under the player: metrics and virtual-vs-real layout (texts from data-i18n keys, rows filled by stats.ts / layoutPanel.ts). */
-
-export const METRICS_HTML = `
-<details class="st-fold" id="stMetrics">
-  <summary><span data-i18n="st.metrics"></span> <span class="mono st-sum" id="stMetricsSum"></span></summary>
-  <dl class="metrics" id="stStats"></dl>
-</details>`;
+/** The virtual-vs-real layout panel under the player (texts from data-i18n keys, rows filled by layoutPanel.ts). */
 
 export const LAYOUT_HTML = `
 <details class="st-fold" id="stLayout">

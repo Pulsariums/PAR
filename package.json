@@ -88,6 +88,7 @@
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.5",
+    "jassub": "^2.5.41",
     "jsdom": "^30.1.2",
     "typescript": "~5.9",
     "vite": "^8.3.2",

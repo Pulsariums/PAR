@@ -1,0 +1,7 @@
+{
+  "name": "par-bench-driver",
+  "private": true,
+  "type": "module",
+  "description": "Headless driver for the PAR measurement bench (see docs/bench.md).",
+  "dependencies": { "puppeteer-core": "^24.0.0" }
+}

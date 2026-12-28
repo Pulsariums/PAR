@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="./styles/studio.css" />
   <link rel="stylesheet" href="./styles/convert.css" />
   <link rel="stylesheet" href="./styles/compare.css" />
+  <link rel="stylesheet" href="./styles/bench.css" />
 </head>
 <body>
   <a class="skip" href="#studio-root" data-i18n="nav.skip">Skip to the player</a>
@@ -34,13 +35,14 @@
     <div class="wrap bar">
       <a class="brand" href="#top" aria-label="PAR"><img src="./favicon.svg" alt="" width="24" height="24" /><b>PAR</b></a>
       <nav class="nav" aria-label="Main">
-        <a href="#convert-root" data-i18n="nav.convert">Convert</a>
+        <a href="#docs" data-i18n="nav.use">Usage</a>
         <a href="#features" data-i18n="nav.features">Features</a>
-        <a href="#compare" data-i18n="nav.compare">Compare</a>
-        <a href="./player/" data-i18n="w.page">Player</a>
         <a href="#studio-root" data-i18n="nav.watch">Watch</a>
         <a href="#lab" data-i18n="nav.lab">Lab</a>
-        <a href="#docs" data-i18n="nav.docs">Docs</a>
+        <a href="#bench-root" data-i18n="nav.bench">Measure</a>
+        <a href="#convert-root" data-i18n="nav.convert">Convert</a>
+        <a href="#compare" data-i18n="nav.compare">Compare</a>
+        <a href="./player/" data-i18n="w.page">Player</a>
       </nav>
       <div class="tools">
         <div class="seg" role="group" data-i18n-attr="aria-label:lang.label" aria-label="Language">
@@ -79,12 +81,63 @@
       </div>
     </section>
 
-    <section class="wrap" id="convert-root" aria-labelledby="cvTitle"></section>
+
+    <section class="wrap" id="docs">
+      <h2 data-i18n="docs.title">How to use</h2>
+      <div class="docs-grid">
+        <div class="card">
+          <h3 data-i18n="docs.install">Install</h3>
+          <pre class="install"><code>npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.12/pulsar-ass-renderer-0.3.12.tgz</code></pre>
+          <pre><code>&lt;script src="par.global.js"&gt;&lt;/script&gt;</code></pre>
+        </div>
+        <div class="card">
+          <h3 data-i18n="docs.use">Use</h3>
+          <pre><code>import { create } from 'pulsar-ass-renderer';
+const par = create({
+  video: document.querySelector('video'),
+  subtitle: assText,
+});</code></pre>
+        </div>
+        <div class="card">
+          <h3 data-i18n="docs.api">Fonts, frame rate, updates</h3>
+          <pre><code>const par = create({
+  video, subtitle: assText,
+  fonts: [fontFile],     // File, bytes, URL or .zip
+  videoFps: 23.976,      // plan on the video's frames
+});
+par.setSubtitle(newText);
+par.destroy();</code></pre>
+        </div>
+        <div class="card">
+          <h3 data-i18n="docs.bench">Measure your file</h3>
+          <p class="muted" data-i18n="docs.benchText">The bench below plays the heavy parts of your subtitle, compares the frames with libass and gives the numbers as JSON. The same run can be started headless:</p>
+          <pre><code>node tools/site-bench/run.mjs --ass ep.ass --out r.json</code></pre>
+          <a href="#bench-root" data-i18n="nav.bench">Measure</a>
+        </div>
+        <div class="card">
+          <h3 data-i18n="docs.read">Read more</h3>
+          <ul class="links">
+            <li><a href="https://github.com/Pulsariums/PAR#readme">README (English)</a></li>
+            <li><a href="https://github.com/Pulsariums/PAR/blob/main/README.tr.md">README (Türkçe)</a></li>
+            <li><a href="https://github.com/Pulsariums/PAR/blob/main/README.ru.md">README (Русский)</a></li>
+            <li><a href="https://github.com/Pulsariums/PAR/blob/main/CHANGELOG.md">Changelog</a></li>
+            <li><a href="https://github.com/Pulsariums/PAR/issues" data-i18n="docs.issues">Report an issue</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
 
     <section class="wrap" id="features">
       <h2 data-i18n="feat.title">What you get</h2>
       <div class="grid" id="featGrid"></div>
     </section>
+
+
+    <section class="wrap" id="studio-root"></section>
+
+    <section class="wrap" id="bench-root" aria-labelledby="bTitle"></section>
+
+    <section class="wrap" id="convert-root" aria-labelledby="cvTitle"></section>
 
     <section class="wrap" id="compare">
       <div class="cmp-head">
@@ -222,37 +275,6 @@
           <h3 data-i18n="cmp.card.dualpath.title">PAR’s Dual-Path Web Architecture</h3>
           <p data-i18n="cmp.card.dualpath.desc">Engineered specifically for web browsers: dialogue lines render in native DOM/SVG with crisp subpixel antialiasing and full accessibility. Complex drawings, clips, and transforms seamlessly route to an offscreen Canvas2D worker pool. You get instant load times, sharp text, and zero dependencies.</p>
         </article>
-      </div>
-    </section>
-
-    <section class="wrap" id="studio-root"></section>
-
-    <section class="wrap" id="docs">
-      <h2 data-i18n="docs.title">Docs</h2>
-      <div class="docs-grid">
-        <div class="card">
-          <h3 data-i18n="docs.install">Install</h3>
-          <pre class="install"><code>npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.12/pulsar-ass-renderer-0.3.12.tgz</code></pre>
-          <pre><code>&lt;script src="par.global.js"&gt;&lt;/script&gt;</code></pre>
-        </div>
-        <div class="card">
-          <h3 data-i18n="docs.use">Use</h3>
-          <pre><code>import { create } from 'pulsar-ass-renderer';
-const par = create({
-  video: document.querySelector('video'),
-  subtitle: assText,
-});</code></pre>
-        </div>
-        <div class="card">
-          <h3 data-i18n="docs.read">Read more</h3>
-          <ul class="links">
-            <li><a href="https://github.com/Pulsariums/PAR#readme">README (English)</a></li>
-            <li><a href="https://github.com/Pulsariums/PAR/blob/main/README.tr.md">README (Türkçe)</a></li>
-            <li><a href="https://github.com/Pulsariums/PAR/blob/main/README.ru.md">README (Русский)</a></li>
-            <li><a href="https://github.com/Pulsariums/PAR/blob/main/CHANGELOG.md">Changelog</a></li>
-            <li><a href="https://github.com/Pulsariums/PAR/issues" data-i18n="docs.issues">Report an issue</a></li>
-          </ul>
-        </div>
       </div>
     </section>
   </main>

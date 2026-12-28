@@ -1,4 +1,4 @@
-.top { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.top { position: sticky; top: 0; z-index: 50; background: var(--bg); border-bottom: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 12px; min-height: 56px; flex-wrap: wrap; padding-block: 6px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; font-size: 17px; }
 .nav { display: flex; gap: 4px; margin-right: auto; }
@@ -21,7 +21,8 @@ section.wrap { padding-block: 40px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .feat p { color: var(--muted); font-size: 13.5px; margin: 0; }
 .ico { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font: 600 13px var(--mono); margin-bottom: 10px; }
-.docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.docs-grid pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .links { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 28px 40px; border-top: 1px solid var(--line); font-size: 13px; }
 @media (max-width: 860px) {

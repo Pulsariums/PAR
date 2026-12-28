@@ -99,10 +99,3 @@ describe('analyze: report', () => {
   }, 15000);
 });
 
-describe('analyze panel helpers', () => {
-  it('names the JSON next to the file', async () => {
-    const { analyzeName } = await import('../site/src/studio/analyze/ui');
-    expect(analyzeName('ep01.ass')).toBe('ep01.par-analyze.json');
-    expect(analyzeName('ep01.24fps.par')).toBe('ep01.24fps.par-analyze.json');
-  });
-});

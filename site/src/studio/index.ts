@@ -11,10 +11,7 @@ import { VideoFpsState } from './fpsState';
 import { initFontShelf } from './fontShelf';
 import { initLayoutPanel } from './layoutPanel';
 import { initEditor } from './editor';
-import { initAnalyze } from './analyze/ui';
 import { initOptimize } from './optimize/ui';
-import { initPerf } from './perf/ui';
-import { initMonitor } from './monitor';
 import { initFontLib } from './fontLib';
 import { initFontsReport } from './fontsReport';
 import { initReference } from './reference';
@@ -23,13 +20,11 @@ import { studioMode } from './mode';
 import type { StudioSession } from './session';
 import { initShelfTabs } from './shelfTabs';
 import { SizeClient } from './size/client';
-import { initStats } from './stats';
 import { initSubShelf } from './subShelf';
 import { initTransport } from './transport';
 import { initVideoShelf } from './videoShelf';
 import { loadView, onViewRequest, saveView, type View } from '../view';
 import { presetById } from '../presets';
-import { isDark } from '../theme';
 
 const SUB_FILE = /\.(ass|ssa|txt|vtt|srt|ttml|dfxp|xpar|par)$/i;
 
@@ -55,9 +50,8 @@ export const initStudio = (root: HTMLElement): void => {
 
   const layout = initLayoutPanel(player.par, () => exporter.playRes());
   const exporter = initExportPanel($('stExport'), sizes, layout.defaultSize);
-  const stats = initStats(player, () => fps.steps);
   const advanced = initAdvanced(player.par, fps, () => exporter.setVideoFps(fps.option));
-  const transport = initTransport(player, () => fps.steps, (to) => stats.seeked(to), () => session?.source ?? null, async () => {
+  const transport = initTransport(player, () => fps.steps, () => undefined, () => session?.source ?? null, async () => {
     // The first-play prepare sweep is always the dense one: no knob for it, the engine knows what a smooth start needs.
     if (prepared) return;
     const token = prepareToken;
@@ -70,17 +64,8 @@ export const initStudio = (root: HTMLElement): void => {
     prepared = true;
     status(session ? t('st.subReady', { name: session.name, n: session.source.eventCount.toLocaleString('en-US') }) : '');
   });
-  const monitor = initMonitor(player, $('stMonitor'));
-  const themeBtn = $<HTMLButtonElement>('stTheme');
-  const syncTheme = (): void => { themeBtn.setAttribute('aria-pressed', String(isDark())); };
-  themeBtn.addEventListener('click', () => {
-    const next = isDark() ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('par.theme', next); } catch { /* storage unavailable */ }
-    syncTheme();
-    transport.heatmap?.render();
-  });
-  syncTheme();
+  // The heat strip is drawn in theme colours: redraw it when the page theme changes.
+  new MutationObserver(() => transport.heatmap?.render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const mode = (): void => { $('stMode').textContent = t(`st.mode.${studioMode(player.hasVideo, session !== null)}`); };
 
   const fonts = initFontShelf($('stShelfFonts'), player, status);
@@ -91,7 +76,6 @@ export const initStudio = (root: HTMLElement): void => {
       prepareToken++;
       prepared = false;
       if (!s) {
-        stats.opened();
         transport.heatmap?.clear();
       } else {
         void transport.heatmap?.sync(s, player);
@@ -111,8 +95,6 @@ export const initStudio = (root: HTMLElement): void => {
   const examples = initExamples(sizes, (files, select) => subs.add(files, select), status);
   initEditor(subs, status);
   initOptimize({ session: () => session, add: (f, s) => subs.add(f, s), videoFps: () => fps.detected ?? fps.picked, status });
-  initAnalyze({ session: () => session, videoFps: () => fps.detected ?? fps.picked });
-  const perf = initPerf({ player, session: () => session, choices: () => { const a = advanced.values(); return { renderMode: a.renderMode, fps: a.fps, videoFps: a.videoFps }; } });
   // The fonts report and the library manager load when their fold is first opened: the watch view never pays for them.
   const fontsFold = $('stFonts');
   let fontsReport: ReturnType<typeof initFontsReport> | null = null;
@@ -136,12 +118,11 @@ export const initStudio = (root: HTMLElement): void => {
   }, SUB_FILE);
 
   const setView = (v: View, remember = true): void => {
-    if (v === 'watch') perf.stop();
     view = v;
     root.querySelector<HTMLElement>('#st')!.dataset.view = v;
     root.querySelectorAll<HTMLButtonElement>('#stView [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
     if (remember) saveView(v);
-    if (v === 'lab') { reference.refresh(); stats.draw(); }
+    if (v === 'lab') reference.refresh();
   };
   root.querySelector('#stView')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-view]');
@@ -152,7 +133,7 @@ export const initStudio = (root: HTMLElement): void => {
 
   const relabel = (): void => {
     [videos, subs, fonts].forEach((s) => s.render());
-    examples.render(); exporter.rebuild(); transport.label(); layout.relabel(); advanced.sync(); mode(); stats.draw(); reference.refresh();
+    examples.render(); exporter.rebuild(); transport.label(); layout.relabel(); advanced.sync(); mode(); reference.refresh();
   };
   onLang(() => { relabel(); fontsReport?.draw(); });
   relabel();
@@ -168,13 +149,8 @@ export const initStudio = (root: HTMLElement): void => {
         status(busy ? t('st.srcLoading') : t('st.subReady', { name: session.name, n: session.source.eventCount.toLocaleString('en-US') }));
       }
     }
-    // The watch view measures nothing: no metrics, no layout panel, no monitor sampling, so the only work is PAR's own.
-    if (view === 'lab') {
-      const m = player.par.getMetrics();
-      stats.sample(m);
-      layout.draw(m);
-      monitor.tick();
-    }
+    // The watch view measures nothing: the layout panel reads PAR only in the lab view (measuring is the bench's job).
+    if (view === 'lab') layout.draw(player.par.getMetrics());
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

@@ -1,0 +1,27 @@
+import type { benchEn } from './benchEn';
+
+export const benchTr: Record<keyof typeof benchEn, string> = {
+  'nav.bench': 'Ölçüm', 'nav.use': 'Kullanım',
+  'b.title': 'Ölçüm tezgâhı', 'b.lead': 'Altyazıyı yükle (varsa videoyu ve yazı tiplerini de). Ağır bölgeler kendiliğinden bulunur; tek tuş onları ölçer, kareleri libass ile karşılaştırır ve sonucu tablo ile JSON olarak verir. Her ölçüm yeni bir çiziciyle başlar, böylece aynı ölçüm aynı işi yapar.',
+  'b.in': '1 · Dosyalar', 'b.sub': 'Altyazı', 'b.video': 'Video', 'b.fonts': 'Yazı tipleri', 'b.drop': '.ass, video ve yazı tiplerini (ya da yazı tipi .zip\'ini) buraya bırak ya da düğmelerle seç.',
+  'b.noVideo': 'Video yok: sanal video kullanılıyor.', 'b.fps': 'Sanal video fps', 'b.missing': 'Eksik yazı tipleri: {list}', 'b.allFonts': 'Betiğin adını verdiği bütün yazı tipleri yüklü.',
+  'b.script': '{events} satır · {dur} · {w}×{h}', 'b.remux': 'MKV MP4\'e çevriliyor: %{p}', 'b.videoFps': 'Video: {fps} fps', 'b.remove': 'Kaldır',
+  'b.reg': '2 · Bölgeler', 'b.scan': 'Ağır bölgeler aranıyor: %{p}', 'b.regNone': 'Altyazı yükleyince ağır bölgeler burada listelenir.',
+  'b.regEmpty': 'Ağır bölge bulunmadı. Elle ekleyebilirsin.', 'b.peak': 'en çok {n} satır', 'b.build': 'inşa ~{ms} ms', 'b.manual': 'elle',
+  'b.from': 'Başla', 'b.to': 'Bitir', 'b.add': 'Ekle', 'b.badRange': 'Aralık geçersiz: başlangıç bitişten önce olmalı.',
+  'b.setA': 'Ayar A', 'b.setB': 'Ayar B (isteğe bağlı)', 'b.none': 'yok', 'b.repeat': 'Tekrar', 'b.cmpN': 'Bölge başına libass karesi',
+  'b.v.default': 'Varsayılan', 'b.v.gl-off': 'WebGL kapalı', 'b.v.dom': 'Hep DOM', 'b.v.canvas': 'Hep tuval', 'b.v.shed-off': 'Yük atma kapalı', 'b.v.workers-off': 'İşçi yok',
+  'b.run': 'Ölç', 'b.stop': 'Durdur',
+  'b.p.load': '{label}: hazırlanıyor', 'b.p.play': '{label}: ölçülüyor {cur} / {end}', 'b.p.cmp': '{label}: libass karesi {i} / {n}', 'b.p.done': 'Bitti: {n} ölçüm, {s} sn.', 'b.p.stopped': 'Durduruldu.',
+  'b.res': '3 · Sonuç', 'b.resEmpty': 'Bölge seçip Ölç\'e bas.',
+  'b.c.region': 'Bölge', 'b.c.variant': 'Ayar', 'b.c.fps': 'fps', 'b.c.p50': 'p50 ms', 'b.c.p95': 'p95 ms', 'b.c.p99': 'p99 ms', 'b.c.o33': '>33 ms', 'b.c.o50': '>50 ms',
+  'b.c.par': 'PAR p95 ms', 'b.c.pending': 'bekleyen', 'b.c.built': 'inşa', 'b.c.heap': 'bellek MB', 'b.c.diff': 'libass farkı',
+  'b.long': 'En uzun kareler', 'b.cmp': 'libass ile karşılaştırma', 'b.copy': 'JSON kopyala', 'b.copyText': 'Özeti kopyala', 'b.save': 'İndir',
+  'b.setBase': 'Taban yap', 'b.pasteBase': 'Taban yapıştır', 'b.clearBase': 'Tabanı sil', 'b.baseOn': 'Taban: PAR {v}, {at}. Değişim parantez içinde.', 'b.baseOther': 'Taban başka bir dosyayı ölçmüş: karşılaştırılmadı.',
+  'b.copied': 'Kopyalandı.', 'b.baseBad': 'Bu bir tezgâh sonucu değil (par-bench/1).', 'b.apply': 'Uygula',
+  'b.cause.script': 'betik {ms} ms', 'b.cause.layout': 'stil ve yerleşim {ms} ms', 'b.cause.off': 'sayfa iş parçacığı boştu: GPU, raster ya da işçi', 'b.cause.none': 'bu tarayıcıda ölçülmüyor',
+  'b.diffMean': 'ort. {m}/255 · %{p} piksel 8\'den fazla',
+  'b.noCapture': 'PAR pikselleri okunamadı ({why}); libass farkı atlandı.', 'b.ask': 'libass farkı için tarayıcı bu sekmeyi paylaşmanı ister: bu sekmeyi seç.',
+  'b.gpu': 'Ekran kartı: {gpu}', 'b.soft': 'Bu tarayıcı yazılımla çiziyor: sayılar gerçek bir ekran kartını temsil etmez.',
+  'b.err': 'Hata: {e}', 'b.auto': 'Otomatik çalıştırma: başsız kullanım için docs/bench.md.',
+};

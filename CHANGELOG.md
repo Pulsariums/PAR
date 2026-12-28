@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Site: one **measurement bench** (`#bench-root`, [docs/bench.md](docs/bench.md)) replaces the Lab's live monitor, metrics fold, logger (`par-perf/1`), forensic profiler and analyze fold. Load a subtitle (video and fonts optional), the heavy regions are found by the analyzer, one press plays every chosen region on a fresh renderer (3 s lead-in), compares frames with libass (JASSUB, loaded on demand) and gives a table, the longest frames with their cause (Long Animation Frames: script, style and layout, or page thread idle), JSON `par-bench/1`, A / B settings and a baseline for before / after. `tools/site-bench/run.mjs` runs it in headless Chrome (`--gpu` for hardware WebGL) and writes the JSON.
+- Site: the page reads in order Usage, Features, Watch / Lab, Measure, Convert, Compare; the header is opaque (no blur); the empty optimization tab of the shelf is gone.
+
 ## [0.3.12] - 2026-12-28
 
 ### Added

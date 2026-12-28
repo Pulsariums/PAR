@@ -1,3 +1,4 @@
+import { benchEn } from './benchEn';
 import { convertEn } from './convertEn';
 import { watchEn } from './watchEn';
 import { libEn } from './libEn';
@@ -36,7 +37,7 @@ export const en = {
   'fonts.added': 'Added {n} font(s).', 'fonts.error': '{name}: {error}',
   'fonts.how': 'To try it: open the "Fonts: user-supplied" preset, then press "Load generated test font". The lines switch from fallback to solid bars and their chip from missing to user.',
   'st.embedded': 'Embedded', 'st.user': 'User', 'st.local': 'Installed', 'st.system': 'System', 'st.missing': 'Missing',
-  'docs.title': 'Docs', 'docs.install': 'Install', 'docs.use': 'Use', 'docs.read': 'Read more', 'docs.issues': 'Report an issue',
+  'docs.title': 'How to use', 'docs.api': 'Fonts, frame rate, updates', 'docs.bench': 'Measure your file', 'docs.benchText': 'The bench below plays the heavy parts of your subtitle, compares the frames with libass and gives the numbers as JSON. The same run can be started headless:', 'docs.install': 'Install', 'docs.use': 'Use', 'docs.read': 'Read more', 'docs.issues': 'Report an issue',
   'foot.note': 'Rendered with the local PAR source from this repository.',
   ...libEn,
   ...studioPanelsEn,
@@ -47,5 +48,6 @@ export const en = {
   'w.settings': 'Settings',
   ...studioEn,
   ...compareEn,
+  ...benchEn,
 };
 export type Dict = Record<keyof typeof en, string>;

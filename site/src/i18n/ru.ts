@@ -1,3 +1,4 @@
+import { benchRu } from './benchRu';
 import { convertRu } from './convertRu';
 import { watchRu } from './watchRu';
 import { libRu } from './libRu';
@@ -37,7 +38,7 @@ export const ru: Dict = {
   'fonts.added': 'Добавлено шрифтов: {n}.', 'fonts.error': '{name}: {error}',
   'fonts.how': 'Попробуйте: откройте пресет «Fonts: user-supplied» и нажмите «Загрузить тестовый шрифт». Строки сменят запасной шрифт на столбики, а метка станет «Свой» вместо «Отсутствует».',
   'st.embedded': 'Встроенный', 'st.user': 'Свой', 'st.local': 'Установлен', 'st.system': 'Системный', 'st.missing': 'Нет',
-  'docs.title': 'Документация', 'docs.install': 'Установка', 'docs.use': 'Использование', 'docs.read': 'Читать дальше', 'docs.issues': 'Сообщить о проблеме',
+  'docs.title': 'Как использовать', 'docs.api': 'Шрифты, частота кадров, обновления', 'docs.bench': 'Замерьте свой файл', 'docs.benchText': 'Стенд ниже проигрывает тяжёлые участки субтитров, сравнивает кадры с libass и выдаёт цифры в JSON. Тот же замер можно запустить без окна:', 'docs.install': 'Установка', 'docs.use': 'Использование', 'docs.read': 'Читать дальше', 'docs.issues': 'Сообщить о проблеме',
   'foot.note': 'Отрисовано локальным исходником PAR из этого репозитория.',
   ...libRu,
   ...studioPanelsRu,
@@ -48,4 +49,5 @@ export const ru: Dict = {
   'w.settings': 'Настройки',
   ...studioRu,
   ...compareRu,
+  ...benchRu,
 };
