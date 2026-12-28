@@ -25,29 +25,38 @@ export class Ahead {
    * Null when the cache cannot report (then `check` scans every wanted key).
    */
   private readonly missing: Set<string> | null;
+  /** The missing keys by first-draw time (lazy: an entry whose key was stored, released or re-timed is dropped when it reaches the top). */
+  private readonly due = new MinHeap<{ ms: number; key: string }>((e) => e.ms);
 
   constructor(private readonly cache: Pins) {
     if (!('watch' in cache)) { this.missing = null; return; }
-    const missing = (this.missing = new Set<string>());
+    this.missing = new Set<string>();
     cache.watch = {
-      stored: (k) => { missing.delete(k); },
-      dropped: (k) => { if (this.wanted.has(k)) missing.add(k); },
-      cleared: () => { for (const k of this.wanted.keys()) missing.add(k); },
+      stored: (k) => { this.missing!.delete(k); },
+      dropped: (k) => { if (this.wanted.has(k)) this.miss(k); },
+      cleared: () => { for (const k of this.wanted.keys()) this.miss(k); },
     };
   }
 
   get size(): number { return this.wanted.size; }
 
+  private miss(key: string): void {
+    const w = this.wanted.get(key);
+    if (!this.missing || !w) return;
+    this.missing.add(key);
+    this.due.push({ ms: w.ms, key });
+  }
+
   /** The plan wants `key` up to `until` (ms), first drawn at `ms`: pins it now when it is cached, else when it lands. */
   hold(key: string, until: number, ms?: number): void {
     const had = this.wanted.get(key);
     if (had) {
-      if (ms !== undefined && ms < had.ms) had.ms = ms;
+      if (ms !== undefined && ms < had.ms) { had.ms = ms; if (this.missing?.has(key)) this.due.push({ ms, key }); }
       if (had.until >= until) return;
       had.until = until;
     } else this.wanted.set(key, { until, ms: ms ?? until });
     this.order.push({ ms: until, key });
-    if (!this.cache.pin(key)) this.missing?.add(key);
+    if (!this.cache.pin(key)) this.miss(key);
   }
 
   wants(key: string): boolean { return this.wanted.has(key); }
@@ -70,10 +79,12 @@ export class Ahead {
       for (const [k, w] of this.wanted) if (w.ms < out && !cached(k)) out = w.ms;
       return out;
     }
-    for (const k of this.missing) {
-      const w = this.wanted.get(k);
-      if (!w || cached(k)) { this.missing.delete(k); continue; }
-      if (w.ms < out) out = w.ms;
+    // The earliest missing one only: a dense opening has thousands wanted ahead, and scanning them every frame cost more than drawing.
+    for (let e = this.due.peek(); e; e = this.due.peek()) {
+      const w = this.wanted.get(e.key);
+      if (!w || w.ms !== e.ms || !this.missing.has(e.key)) { this.due.pop(); continue; }
+      if (cached(e.key)) { this.missing.delete(e.key); this.due.pop(); continue; }
+      return e.ms;
     }
     return out;
   }
@@ -82,6 +93,7 @@ export class Ahead {
     for (const k of this.wanted.keys()) this.cache.unpin(k);
     this.wanted.clear();
     this.missing?.clear();
+    this.due.clear();
     this.order.clear();
   }
 }

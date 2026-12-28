@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-28
+
+### Changed
+- A frame that waits for sprites still being built finds each job by its key instead of walking every job sent to the workers.
+- The warm plan finds the earliest missing sprite from a heap ordered by first-draw time instead of checking every missing sprite each frame (a frame-by-frame clipped opening has thousands planned ahead).
+
 ## [0.3.6] - 2026-12-27
 
 ### Added

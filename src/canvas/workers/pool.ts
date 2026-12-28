@@ -45,6 +45,9 @@ export class SpritePool {
   private readonly refused = new Set<string>();
   private readonly affinity = new Map<string, number>();
   private readonly staged: Staged[] = [];
+  /** Job of a key (this generation) and staged jobs by id: a frame that waits for hundreds of sprites finds each at once. */
+  private readonly idOf = new Map<string, number>();
+  private readonly stagedById = new Map<number, Staged>();
   private readonly book: FaceBook;
   private seq = 0;
   private gen = 0;
@@ -101,6 +104,7 @@ export class SpritePool {
     for (const it of m.items) {
       const o = this.out.get(it.id);
       this.out.delete(it.id);
+      if (o && this.idOf.get(o.key) === it.id) this.idOf.delete(o.key);
       // Stale (fonts changed or a seek: `invalidate`), or the family has failed in the worker since the job was sent: never cache these pixels.
       if (!o || m.gen !== this.gen) { it.bitmap?.close(); continue; }
       this.inflight.delete(o.key);
@@ -156,12 +160,12 @@ export class SpritePool {
 
   /** Promote a queued or worker-mailbox job when the current frame is waiting for it. */
   prioritize(key: string, prio = -1): void {
-    for (const [id, out] of this.out) {
-      if (out.key !== key || out.gen !== this.gen) continue;
-      const staged = this.staged.find((j) => j.id === id);
-      if (staged) staged.prio = Math.min(staged.prio, prio);
-      else for (const s of this.slots) if (s.load > 0) this.post(s, { op: 'reprioritize', id, prio }, []);
-    }
+    const id = this.idOf.get(key);
+    const out = id === undefined ? undefined : this.out.get(id);
+    if (id === undefined || !out || out.key !== key || out.gen !== this.gen) return;
+    const staged = this.stagedById.get(id);
+    if (staged) staged.prio = Math.min(staged.prio, prio);
+    else for (const s of this.slots) if (s.load > 0) this.post(s, { op: 'reprioritize', id, prio }, []);
   }
 
   /** Queues a job; `flush()` sends what is queued. False when full. A key already on its way counts as taken. `prio`: lowest is built first (the time the sprite is first drawn; -1 for one a frame waits for). */
@@ -170,8 +174,11 @@ export class SpritePool {
     if (prio >= 0 && this.capacity <= 0) return false;
     const id = ++this.seq;
     this.out.set(id, { key, spec, gen: this.gen });
+    this.idOf.set(key, id);
     this.inflight.set(key, performance.now());
-    this.staged.push({ id, spec, prio, key, gen: this.gen });
+    const job = { id, spec, prio, key, gen: this.gen };
+    this.staged.push(job);
+    this.stagedById.set(id, job);
     return true;
   }
 
@@ -201,6 +208,7 @@ export class SpritePool {
         n++;
       }
       const batch = this.staged.splice(0, n);
+      for (const j of batch) this.stagedById.delete(j.id);
       s.load += batch.length;
       const gen = batch[0].gen;
       this.post(s, { op: 'build', gen, jobs: batch.map(({ id, spec, prio }) => ({ id, spec, prio })) }, []);
@@ -224,7 +232,9 @@ export class SpritePool {
     this.gen++;
     this.affinity.clear();
     this.staged.length = 0;
+    this.stagedById.clear();
     this.out.clear();
+    this.idOf.clear();
     this.inflight.clear();
     for (const s of this.slots) {
       if (s.load > 0) {
@@ -248,7 +258,9 @@ export class SpritePool {
     this.slots.forEach((s) => s.w.terminate());
     this.slots.length = 0;
     this.staged.length = 0;
+    this.stagedById.clear();
     this.inflight.clear();
     this.out.clear();
+    this.idOf.clear();
   }
 }
