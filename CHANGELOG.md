@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-28
+
+### Added
+- GPU composition of canvas sprites (`src/canvas/gl`). With a hardware WebGL2 context, consecutive sprite draws of a run are composed on the GPU: every sprite is uploaded once into a texture-array atlas, every draw-time `\blur` is two passes of an exact gaussian (radius 3 sigma) over all the batch's blurred sprites at once, each with its own sigma, and the batch is drawn as one instanced, ordered, premultiplied source-over draw into a stage-sized WebGL canvas laid onto the run's 2D canvas with one `drawImage`. Source-over is associative, so the result equals drawing the items one by one. Clipped, sheared and clip-cut items, and sprites not yet built, still go through the 2D context after a flush. Software WebGL (SwiftShader, llvmpipe) is not used; `globalThis.__PAR_GL = false` turns the path off.
+- Measured on Yomi no Tsugai 15 on a T4 (Chrome, Vulkan), three runs each against 0.3.11: ending 44.7 -> 57.7 fps, frames over 50 ms 159 -> 35; opening 56.1 -> 56.6 fps. Mean difference from libass: ending 2.789 -> 2.786 (where the two paths differ, the GPU blur is the closer one), opening 1.813 -> 1.814.
+
 ## [0.3.11] - 2026-12-28
 
 ### Changed

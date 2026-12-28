@@ -39,6 +39,8 @@ export class Slots {
   /** Device pixels per layout unit and the backing store's size in pixels. */
   get f(): number { return this.size.f; }
   get stagePx(): number { return this.size.w * this.size.h; }
+  get width(): number { return this.size.w; }
+  get height(): number { return this.size.h; }
 
   /** True when `resize` would refit the backing stores (which wipes their pixels). */
   needsResize(layout: Size, f: number): boolean {

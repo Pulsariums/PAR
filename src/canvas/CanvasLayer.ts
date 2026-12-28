@@ -4,6 +4,7 @@ import type { Overlay } from '../render/Overlay';
 
 import type { Baked } from './bake';
 import { filterPx, filterUserSpace } from './filterSpace';
+import { GlBatch } from './gl/GlBatch';
 import { Slots, type SlotProfile } from './layerSlots';
 import { pickShed, type Candidate } from './shed';
 import type { Sprite } from './raster';
@@ -63,6 +64,10 @@ export class CanvasLayer {
   /** The placement matrix `item` set last, and a scratch one for `clipAround`: reused, never allocated per item. */
   private readonly m = new Float64Array(6);
   private readonly m2 = new Float64Array(6);
+  /** Bitmap-to-device matrix of a sprite handed to the GPU batch. */
+  private readonly mb = new Float64Array(6);
+  /** Consecutive sprites composed on the GPU (null: no hardware WebGL2, or it was lost; everything goes through the 2D context). */
+  private gl: GlBatch | null = GlBatch.create();
   /** Items drawn and device pixels covered by the last `draw`. */
   drawn = 0;
   fillPx = 0;
@@ -138,6 +143,8 @@ export class CanvasLayer {
     this.fillPx = 0;
     const t0 = performance.now();
     const left = this.leave(runs, resolved, budget);
+    if (this.gl?.lost) this.gl = null;
+    this.gl?.begin(this.slots.width, this.slots.height);
     let unavailable = false;
     runs.forEach((run, i) => {
       const ctx = this.slots.open(i, run.layer, run.index);
@@ -154,6 +161,7 @@ export class CanvasLayer {
         if (!sp) {
           this.drawn++;
           const started = this.onMarker ? performance.now() : 0;
+          this.gl?.flush(ctx);
           this.fallbackItem(ctx, it);
           if (this.onMarker) this.onMarker(it, 'rendered', started, performance.now());
           return;
@@ -168,10 +176,12 @@ export class CanvasLayer {
         this.drawn++;
         this.fillPx += sp.w * sp.h;
         const started = this.onMarker ? performance.now() : 0;
+        if (this.gl && (isBaked(sp) || it.clip.length > 0 || it.shx !== 0 || it.shy !== 0)) this.gl.flush(ctx);
         if (isBaked(sp)) this.baked(ctx, it, sp);
         else this.item(ctx, it, sp);
         if (this.onMarker) this.onMarker(it, 'rendered', started, performance.now());
       });
+      this.gl?.flush(ctx);
     });
     this.slots.closeFrom(runs.length);
     this.compositeMs = performance.now() - t0;
@@ -280,6 +290,16 @@ export class CanvasLayer {
     e += a * sx + c * sy; g += b * sx + d * sy;
     const m = this.m;
     m[0] = a; m[1] = b; m[2] = c; m[3] = d; m[4] = e; m[5] = g;
+    if (this.gl && !clipped && it.shx === 0 && it.shy === 0) {
+      // The bitmap lands scaled by kx, ky; a device-space sigma is that many texels less along each bitmap axis (rotation keeps the
+      // axes, so the gaussian stays separable in texel space).
+      const ky = s / it.spec.scale, kx = ky * rxScale, bp = it.blur ? it.blur * f * s : 0;
+      const mb = this.mb;
+      mb[0] = a * kx; mb[1] = b * kx; mb[2] = c * ky; mb[3] = d * ky; mb[4] = e; mb[5] = g;
+      const sx = bp > 0 ? bp / (kx * Math.hypot(a, b)) : 0, sy = bp > 0 ? bp / (ky * Math.hypot(c, d)) : 0;
+      if (this.gl.add(sp, mb, Math.min(1, Math.max(0, it.alpha)), sx, sy)) return;
+      this.gl.flush(ctx);
+    }
     ctx.setTransform(a, b, c, d, e, g);
     this.stateChange();
     ctx.globalAlpha = Math.min(1, Math.max(0, it.alpha));
