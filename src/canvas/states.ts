@@ -63,7 +63,19 @@ export const lineSig = (line: PreparedLine): string => {
 const ENTRY_BYTES = 512;
 const estimateBytes = (states: TextState[]): number => ENTRY_BYTES * states.length;
 
-const cache = new ByteLru<string, TextState[]>(16 << 20);
+const cache = new ByteLru<number | string, TextState[]>(16 << 20);
+
+/**
+ * The cache key as one exact number when the parts fit (styles id < 2^10, signature < 2^20, t < 2^22 - 1 ms, about 70 minutes):
+ * a number is hashed without building and hashing a new string for each of the thousand lines a dense ending asks for every frame.
+ * `T_NONE` stands for "no time" (a line without transitions). Parts that do not fit fall back to the string key.
+ */
+const T_NONE = 2 ** 22 - 1;
+const keyOf = (sid: number, sig: number, timed: boolean, t: number): number | string => {
+  const slot = timed ? t : T_NONE;
+  if (sid < 1024 && sig < 2 ** 20 && (!timed || (t >= 0 && t < T_NONE && Number.isInteger(t)))) return (sid * 2 ** 20 + sig) * 2 ** 22 + slot;
+  return timed ? `${sid}|${sig}|${t}` : `${sid}|${sig}`;
+};
 
 /**
  * A short number for each distinct signature, so the per-frame key is a few characters: a frame-by-frame ending asks for
@@ -84,7 +96,7 @@ const sigId = (line: PreparedLine): number => {
 
 /** The states of `line` at integer-ms `t`, evaluated once per distinct (structure, styles-map, t) for the whole canvas pass. */
 export const cachedStates = (line: PreparedLine, t: number, styles: Map<string, AssStyle>): TextState[] => {
-  const key = line.hasTransitions ? `${idOf(styles)}|${sigId(line)}|${t}` : `${idOf(styles)}|${sigId(line)}`;
+  const key = keyOf(idOf(styles), sigId(line), line.hasTransitions, t);
   const hit = cache.get(key);
   if (hit) return hit;
   const states = evalStates(line, line.hasTransitions ? t : 0, styles);

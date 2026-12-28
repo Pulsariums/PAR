@@ -1,4 +1,5 @@
 import type { PreparedLine } from '../anim/Prepared';
+import { releaseParsed } from '../parser/EventParser';
 import type { AssEvent } from '../types/script';
 
 import { msOf } from './time';
@@ -11,6 +12,11 @@ import { msOf } from './time';
 export const LAZY_PREPARE_LINES = 20000;
 /** Lines longer than this are kept aside, so one long sign does not make every query scan from the start of the file. */
 const LONG_MS = 60_000;
+/** Past about this many prepared lines a lazy timeline lets go of lines far from every time asked about (prepared again on return):
+ * without it, playing a 100k-line script through kept every line it ever drew. */
+const KEEP_LINES = 4096;
+const KEEP_BEHIND_MS = 5_000;
+const KEEP_AHEAD_MS = 600_000;
 
 export class Timeline {
   /** Prepared lines by sorted position; a lazy timeline fills them on first use. */
@@ -24,6 +30,12 @@ export class Timeline {
   private readonly long: number[];
   private lastT = -1;
   private lastOut: PreparedLine[] = [];
+  /** Positions a lazy timeline has prepared, and the count at which the next sweep runs. */
+  private made: number[] = [];
+  private sweepAt = KEEP_LINES;
+  /** Earliest and latest time asked about since the last sweep (the playhead and the planner's look ahead). */
+  private askedLo = Infinity;
+  private askedHi = -Infinity;
 
   constructor(lines: readonly PreparedLine[]);
   constructor(lines: readonly PreparedLine[] | null, events: readonly AssEvent[], prep: (e: AssEvent) => PreparedLine);
@@ -80,7 +92,7 @@ export class Timeline {
       events[i] = n;
       lines[i] = undefined;
     }
-    Object.assign(self, { events, lines, prep, starts: this.starts, ends: this.ends, maxDuration: this.maxDuration, long: this.long, lastT: -1, lastOut: [] });
+    Object.assign(self, { events, lines, prep, starts: this.starts, ends: this.ends, maxDuration: this.maxDuration, long: this.long, lastT: -1, lastOut: [], made: this.made.slice(), sweepAt: this.sweepAt });
     return t;
   }
 
@@ -90,12 +102,37 @@ export class Timeline {
   }
 
   private at(i: number): PreparedLine {
-    return (this.lines[i] ??= this.prep!(this.events[i]));
+    const l = this.lines[i];
+    if (l) return l;
+    const p = (this.lines[i] = this.prep!(this.events[i]));
+    this.made.push(i);
+    return p;
+  }
+
+  /** See `KEEP_LINES`: the playhead and the planner, which asks about times ahead of it, both count as asked. */
+  private sweep(aMs: number, bMs: number): void {
+    if (aMs < this.askedLo) this.askedLo = aMs;
+    if (bMs > this.askedHi) this.askedHi = bMs;
+    if (this.made.length <= this.sweepAt) return;
+    const lo = this.askedLo - KEEP_BEHIND_MS, hi = this.askedHi + KEEP_AHEAD_MS;
+    [this.askedLo, this.askedHi] = [aMs, bMs];
+    const keep: number[] = [];
+    for (const i of this.made) {
+      if (!this.lines[i]) continue;
+      if (this.ends[i] < lo || this.starts[i] > hi) {
+        this.lines[i] = undefined;
+        releaseParsed(this.events[i]);
+      }
+      else keep.push(i);
+    }
+    this.made = keep;
+    this.sweepAt = keep.length + KEEP_LINES;
   }
 
   /** All lines, sorted by start (prepares every line of a lazy timeline). */
   get all(): readonly PreparedLine[] {
     for (let i = 0; i < this.lines.length; i++) this.at(i);
+    this.sweepAt = Math.max(this.sweepAt, this.made.length * 2);
     return this.lines as PreparedLine[];
   }
 
@@ -127,8 +164,14 @@ export class Timeline {
     return msOf(l.event.start);
   }
 
+  /** How many lines start in (`aMs`, `bMs`] (none is prepared). */
+  startCount(aMs: number, bMs: number): number {
+    return Math.max(0, this.upper(bMs) - this.upper(aMs));
+  }
+
   /** Lines starting in (`aMs`, `bMs`], in start order (what is about to appear). */
   startingIn(aMs: number, bMs: number): PreparedLine[] {
+    if (this.prep) this.sweep(aMs, bMs);
     const out: PreparedLine[] = [];
     for (let i = this.upper(aMs), e = this.upper(bMs); i < e; i++) out.push(this.at(i));
     return out;
@@ -137,6 +180,7 @@ export class Timeline {
   /** Lines with `startMs <= tMs < endMs`, ordered by (layer, file order). `tMs` is an integer. */
   visibleAt(tMs: number): PreparedLine[] {
     if (tMs === this.lastT) return this.lastOut;
+    if (this.prep) this.sweep(tMs, tMs);
     const out: PreparedLine[] = [];
     const end = this.upper(tMs);
     const begin = this.upper(tMs - this.maxDuration);

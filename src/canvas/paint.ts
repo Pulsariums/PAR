@@ -10,16 +10,30 @@ import type { PlateSpec, SpriteSpec } from './types';
  * libass glyph fallback for a particle: when the resolved face maps none of the sprite's code points and one other loaded face maps
  * them all, the sprite is drawn in that face at its own size (see `FragmentView.applyRuns`). Mixed text keeps the resolved face.
  */
-const fallbackFace = (text: string, env: StyleEnv, st: TextState) => {
+type Face = ReturnType<StyleEnv['fonts']['resolve']>;
+/**
+ * The answer per (resolved face, sprite text): the same particle is asked about on every frame it is drawn. The resolved face object
+ * is replaced whenever the usable faces change (the font layer starts its lookups over), so a stale answer is never found.
+ */
+const picks = new WeakMap<Face, { gen: number | undefined; byText: Map<string, Face | null> }>();
+const PICKS_PER_FACE = 4096;
+
+const fallbackFace = (text: string, env: StyleEnv, st: TextState): Face | null => {
   const fonts = env.fonts;
   if (!fonts.fallback) return null;
   const r = fonts.resolve(st.fn, st.b, st.i);
-  let pick: ReturnType<NonNullable<typeof fonts.fallback>> = null;
+  let memo = picks.get(r);
+  if (!memo || memo.gen !== fonts.generation) picks.set(r, (memo = { gen: fonts.generation, byText: new Map() }));
+  const hit = memo.byText.get(text);
+  if (hit !== undefined) return hit;
+  let pick: Face | null = null;
   for (const ch of text) {
     const f = fonts.fallback(r.faceId, ch.codePointAt(0)!, st.b, st.i);
-    if (!f || (pick && pick.family !== f.family)) return null;
+    if (!f || (pick && pick.family !== f.family)) { pick = null; break; }
     pick = f;
   }
+  if (memo.byText.size >= PICKS_PER_FACE) memo.byText.clear();
+  memo.byText.set(text, pick);
   return pick;
 };
 

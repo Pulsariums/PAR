@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-28
+
+### Changed
+- The warm plan stops moving ahead once 6000 lines start between the playhead and its frontier (at least 5 seconds are always planned). A frame-by-frame ending prepared and held its whole minute of lines (about 40 000); the heap after playing it drops from 108 MB to 73 MB.
+- A lazy timeline lets go of prepared lines, and their parsed text, far from every time asked about once it holds more than 4096; they are prepared again when the playhead comes back. Playing a long script through no longer keeps every line it drew.
+- The state cache, face resolution and glyph fallback look up number keys in nested maps instead of building a key string per lookup; the fallback face of a sprite text is remembered per resolved face.
+
 ## [0.3.8] - 2026-12-28
 
 ### Changed

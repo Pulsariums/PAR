@@ -19,6 +19,12 @@ const parsedOf = (ev: AssEvent): ParsedText => {
   if (!p) PARSED.set(ev, (p = parseText(ev.text)));
   return p;
 };
+/**
+ * Forgets the parse of `ev` (the next read parses its text again). A long script that plays through would otherwise keep the
+ * parse of every line it ever drew: the timeline lets go of lines far behind the playhead and their parse with them.
+ */
+export const releaseParsed = (ev: AssEvent): void => { PARSED.delete(ev); };
+
 const LAZY: PropertyDescriptorMap = {
   fragments: { enumerable: true, get(this: AssEvent) { return parsedOf(this).fragments; } },
   lineTags: { enumerable: true, get(this: AssEvent) { return parsedOf(this).lineTags; } },

@@ -1,6 +1,7 @@
 import type { PreparedLine } from '../../anim/Prepared';
 import type { LineEnv } from '../../render/LineView';
 import type { CanvasPath } from '../CanvasPath';
+import { msOf } from '../../core/time';
 import { AUTO_LOAD } from '../eligibility';
 import { MAX_SAMPLES, spriteRequestSamples, type SpriteReq } from '../sprites';
 
@@ -9,10 +10,19 @@ export interface Lines {
   startingIn(aMs: number, bMs: number): PreparedLine[];
   visibleAt(tMs: number): PreparedLine[];
   startMs(l: PreparedLine): number;
+  /** How many lines start in (`aMs`, `bMs`] (counted, not prepared). */
+  startCount?(aMs: number, bMs: number): number;
   covers: ((tMs: number) => boolean) | null;
 }
 
 const CHUNK_MS = 500;
+/**
+ * The plan stops moving ahead once this many lines start between the playhead and its frontier (but always plans `MIN_AHEAD_MS`).
+ * Every line it walks is prepared and held until the playhead passes it, and a frame-by-frame ending starts 40 000 lines in its
+ * minute: planning the whole horizon held them all. A few thousand lines are seconds of such an ending, well ahead of the builders.
+ */
+const AHEAD_LINES = 6000;
+const MIN_AHEAD_MS = 5000;
 /** Minimum requests one slice is worth dispatching to the builders (and the floor the time budget is calibrated against). */
 export const MAX_SLICE_REQUESTS = 480;
 /** Wall ms a slice's expansion may take before time cuts it off (measured: ~23 µs per derived request on the bench machine). */
@@ -32,6 +42,8 @@ export const PREPARE_LINE_THRESHOLD = 50;
  * their real throughput. On first touch of a line its remaining frame-grid variants are enumerated in one admission (up to the plan
  * horizon `until`), and the expander remembers how far each line was walked so survivors re-enter only for the new sliver of time.
  */
+const WALKED_PRUNE = 2048;
+
 export class Expander {
   frontier = NaN;
   /** Scenes whose pending line count exceeds this are prepared even when the canvas is idle. */
@@ -48,6 +60,7 @@ export class Expander {
   private requests: Generator<SpriteReq> | null = null;
   /** Absolute ms up to which each line's variants have been enumerated (whole-life lines are not walked twice). */
   private readonly walked = new Map<PreparedLine, number>();
+  private pruneAt = WALKED_PRUNE;
   private walkLine: PreparedLine | null = null;
   private walkTo = NaN;
   private walkFrom = NaN;
@@ -79,6 +92,12 @@ export class Expander {
   /** Stops between samples, not between full events: queue, time and the request bound all apply to dense animations. */
   run(path: CanvasPath, t: number, env: LineEnv, frameMs: number, lines: Lines, until: number, room: () => boolean, left: () => number, sink: (r: SpriteReq) => void): { more: boolean; blocked: boolean } {
     let work = 0;
+    // Lines that have ended are never walked again: dropping them keeps this map (and the prepared lines it holds) to the lines
+    // around the playhead while a long script plays through.
+    if (this.walked.size > this.pruneAt) {
+      for (const l of this.walked.keys()) if (msOf(l.event.end) <= t) this.walked.delete(l);
+      this.pruneAt = Math.max(WALKED_PRUNE, this.walked.size * 2);
+    }
     const bounded = (): boolean => left() <= 0 || work >= EXPAND_MAX_REQUESTS;
     for (;;) {
       while (this.deciding && this.pi < this.pending.length) {
@@ -120,6 +139,7 @@ export class Expander {
       this.pi = 0;
       if (Number.isFinite(this.end)) { this.frontier = this.end; this.end = NaN; }
       if (this.frontier >= until || !room()) return { more: false, blocked: false };
+      if (lines.startCount && this.frontier - t > MIN_AHEAD_MS && lines.startCount(t, this.frontier) > AHEAD_LINES) return { more: false, blocked: false };
       if (bounded()) return { more: true, blocked: false };
       const a = this.frontier, b = Math.min(a + CHUNK_MS, until);
       if (lines.covers && !lines.covers(b)) return { more: false, blocked: true };

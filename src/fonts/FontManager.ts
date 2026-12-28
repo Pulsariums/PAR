@@ -12,6 +12,7 @@ import { addMany, lowerKeys, toLoadedFont, toPoolFace, type Loaded } from './poo
 import { shipFaces, type ShipFace } from './ship';
 import type { FontProvider } from './provider';
 import { fallbackFaces, resolveFallback, resolveFont, type PoolFace, type Resolved } from './resolver';
+import { FontLookups } from './lookups';
 import { quoteFamily } from './probe';
 import type { AddFontOptions, AddFontsEntry, FontInput, FontSourceKind, FontSpec, LoadedFont } from './types';
 import { collectUsage, mergeUsage, styleUsage, type FontUse } from './usage';
@@ -38,8 +39,7 @@ export class FontManager implements FontEnv {
   readonly inf: Inflater;
   private readonly loaded = new Map<string, Loaded>();
   private readonly work = new WorkSet(() => this.schedule());
-  private readonly cache = new Map<string, Resolved>();
-  private readonly fbCache = new Map<string, Resolved | null>();
+  private readonly lookups = new FontLookups();
   /** See `FontEnv.generation`. */
   generation = 0;
   private readonly warns = new Set<string>();
@@ -138,21 +138,14 @@ export class FontManager implements FontEnv {
   }
 
   resolve(fn: string, bold: number, italic: boolean): Resolved {
-    const key = `${fn}\0${bold}\0${italic}`;
-    let r = this.cache.get(key);
-    if (!r) this.cache.set(key, (r = resolveFont({ faces: this.pool(), fontMap: this.fontMap, probe: this.probe, tail: this.fallbackSet().tail || undefined }, fn, bold, italic)));
-    return r;
+    return this.lookups.getFace(fn, bold, italic)
+      ?? this.lookups.setFace(fn, bold, italic, resolveFont({ faces: this.pool(), fontMap: this.fontMap, probe: this.probe, tail: this.fallbackSet().tail || undefined }, fn, bold, italic));
   }
 
   fallback(faceId: string | null, cp: number, bold: number, italic: boolean): Resolved | null {
     if (faceId === null) return null;
-    const key = `${faceId}\0${cp}\0${bold}\0${italic}`;
-    let r = this.fbCache.get(key);
-    if (r === undefined) {
-      if (this.fbCache.size > 20000) this.fbCache.clear();
-      this.fbCache.set(key, (r = resolveFallback(this.pool(), faceId, cp, bold, italic, this.fallbackSet().faces)));
-    }
-    return r;
+    const hit = this.lookups.getFallback(faceId, cp, bold, italic);
+    return hit !== undefined ? hit : this.lookups.setFallback(faceId, cp, bold, italic, resolveFallback(this.pool(), faceId, cp, bold, italic, this.fallbackSet().faces));
   }
 
   /** Faces the script needs are still loading: the renderer must not draw yet. */
@@ -219,8 +212,7 @@ export class FontManager implements FontEnv {
     this.flushing = Promise.resolve().then(() => {
       this.flushing = null;
       if (this.disposed) return;
-      this.cache.clear();
-      this.fbCache.clear();
+      this.lookups.clear();
       this.generation++;
       [this.faces, this.extras] = [null, null];
       this.probe.clear();

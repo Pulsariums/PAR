@@ -365,7 +365,7 @@ export class Scene {
   ) {
     this.canvas = new CanvasPath(overlay, mode, cacheBytes, loadShedding);
     this.ahead = new Lookahead(this.canvas, () => ({
-      startingIn: (a, b) => this.timeline.startingIn(a, b), visibleAt: (t) => this.timeline.visibleAt(t), startMs: this.startOf, covers: this.covers,
+      startingIn: (a, b) => this.timeline.startingIn(a, b), startCount: (a, b) => this.timeline.startCount(a, b), visibleAt: (t) => this.timeline.visibleAt(t), startMs: this.startOf, covers: this.covers,
     }), workers);
   }
 
