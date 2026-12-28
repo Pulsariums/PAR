@@ -9,7 +9,7 @@
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Pulsariums/PAR/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml"><img alt="Pages" src="https://github.com/Pulsariums/PAR/actions/workflows/pages.yml/badge.svg" /></a>
   <img alt="Sürüm" src="https://img.shields.io/github/package-json/v/Pulsariums/PAR?color=5b3df5" />
-  <img alt="Boyut: gzip ile yaklaşık 70 kB" src="https://img.shields.io/badge/gzip-~70%20kB-5b3df5" />
+  <img alt="Boyut: gzip ile yaklaşık 72 kB" src="https://img.shields.io/badge/gzip-~72%20kB-5b3df5" />
   <img alt="Sıfır bağımlılık" src="https://img.shields.io/badge/dependencies-0-brightgreen" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-typed-3178c6?logo=typescript&logoColor=white" />
 </p>
@@ -29,7 +29,7 @@ bir video adresiyle her etiketi denemek için [deneme alanını](https://pulsari
 
 | | |
 |---|---|
-| **Sıfır bağımlılık** | Gzip ile yaklaşık 70 kB. Saf TypeScript; çalışma zamanında paket ya da WASM indirmesi yok. |
+| **Sıfır bağımlılık** | Gzip ile yaklaşık 72 kB. Saf TypeScript; çalışma zamanında paket ya da WASM indirmesi yok. |
 | **DOM, SVG ve CSS** | Metin gerçek metin olarak kalır, çizimler SVG yoludur, harfleri tarayıcının kendi yazı motoru şekillendirir. |
 | **Tak ve çalıştır** | `create({ video, subtitle })`. Letterbox, yeniden boyutlandırma, oynat, duraklat ve sarma izlenir. |
 | **libass kurallarına yakın** | Etiket önceliği, `\t` sırası, karaoke zamanlaması ve PlayRes yedekleri libass'teki gibidir (tek istisna: hiç PlayRes'i olmayan betikler varsayılan olarak 1920x1080 olur; `defaultLayout: 'libass'` 384x288 verir). |
@@ -310,7 +310,7 @@ PAR farklı bir denge seçer: libass'i içine gömmez, çizimi tarayıcıya bır
 |---|---|---|
 | Yaklaşım | DOM, SVG ve CSS | WebAssembly'ye derlenmiş libass |
 | Dağıtılacak WASM dosyası | Yok | Var (bir de worker betiği) |
-| Boyut | Gzip ile yaklaşık 70 kB, sıfır bağımlılık | Daha büyük: derlenmiş kütüphaneyi taşır |
+| Boyut | Gzip ile yaklaşık 72 kB, sıfır bağımlılık | Daha büyük: derlenmiş kütüphaneyi taşır |
 | Framework | Gerekmez, saf TypeScript | Düz JS, her birinin kendi kurulumu var |
 | Çıktı | Gerçek DOM düğümleri ve SVG | Canvas üzerinde pikseller |
 | Glifi libass ile birebir çıktı | Hayır (yaklaşımlar yukarıda listeli) | Evet, libass kullanmanın amacı bu |

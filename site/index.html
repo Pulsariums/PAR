@@ -142,7 +142,7 @@ par.destroy();</code></pre>
     <section class="wrap" id="compare">
       <div class="cmp-head">
         <h2 data-i18n="cmp.title">PAR vs JASSUB vs libass</h2>
-        <p class="lead" data-i18n="cmp.lead">How browser-native TypeScript compares with WebAssembly ports and desktop reference libraries.</p>
+        <p class="lead" data-i18n="cmp.lead">What each one is, what it costs to download and start, and how far PAR is from libass. Only measured numbers.</p>
       </div>
 
       <div class="cmp-table-wrap">
@@ -153,129 +153,58 @@ par.destroy();</code></pre>
               <th scope="col" class="cmp-th-target cmp-col-highlight">
                 <div class="cmp-th-inner">
                   <span class="cmp-th-name" data-i18n="cmp.th.par">PAR</span>
-                  <span class="cmp-badge ok" data-i18n="cmp.th.par_badge">Pure Web</span>
+                  <span class="cmp-badge ok" data-i18n="cmp.th.par_badge">TypeScript</span>
                 </div>
               </th>
               <th scope="col" class="cmp-th-target">
                 <div class="cmp-th-inner">
                   <span class="cmp-th-name" data-i18n="cmp.th.jassub">JASSUB</span>
-                  <span class="cmp-badge warn" data-i18n="cmp.th.jassub_badge">WASM Port</span>
+                  <span class="cmp-badge neutral" data-i18n="cmp.th.jassub_badge">libass in WASM</span>
                 </div>
               </th>
               <th scope="col" class="cmp-th-target">
                 <div class="cmp-th-inner">
                   <span class="cmp-th-name" data-i18n="cmp.th.libass">libass</span>
-                  <span class="cmp-badge neutral" data-i18n="cmp.th.libass_badge">Desktop Reference</span>
+                  <span class="cmp-badge neutral" data-i18n="cmp.th.libass_badge">Reference</span>
                 </div>
               </th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.arch">Architecture / Runtime</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val" data-i18n="cmp.par.arch">Pure TypeScript / ESM (DOM, SVG &amp; Canvas2D Worker)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.arch">WebAssembly + Canvas (C libass compiled via Emscripten)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.arch">Native C / C++ (Desktop binary: mpv, VLC, Aegisub)</span>
-              </td>
+              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.arch">What it is</th>
+              <td class="cmp-col-highlight"><span class="cmp-val" data-i18n="cmp.par.arch">TypeScript: DOM, SVG and CSS for lines, canvas sprites built in Workers for heavy effects</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.jassub.arch">libass compiled to WebAssembly, drawn with WebGL from a Worker</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.libass.arch">C library inside desktop players (mpv, VLC, Aegisub)</span></td>
             </tr>
             <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.size">Bundle Size / Download</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val cmp-highlight" data-i18n="cmp.par.size">70 KB gzipped (Zero dependencies)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.size">~2.5–5 MB (WASM binary + HarfBuzz + FreeType)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.size">N/A (Embedded desktop system library)</span>
-              </td>
+              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.size">Download (gzip)</th>
+              <td class="cmp-col-highlight"><span class="cmp-val" data-i18n="cmp.par.size">72 kB (par.global.js 0.3.12), no other file</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.jassub.size">≈ 660 kB (618 kB of it WASM) + 146 kB default font (jassub 2.5.41)</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.libass.size">Part of the player</span></td>
             </tr>
             <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.startup">Startup Time</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val cmp-highlight" data-i18n="cmp.par.startup">&lt;10 ms instant (Zero compile, instantaneous first frame)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.startup">300–800 ms (Network download &amp; WASM compilation)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.startup">&lt;5 ms (Native desktop execution)</span>
-              </td>
+              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.startup">Create to first frame</th>
+              <td class="cmp-col-highlight"><span class="cmp-val" data-i18n="cmp.par.startup">≈ 86 ms (median of 5)</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.jassub.startup">≈ 190 ms (median of 5)</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.libass.startup">Not measured</span></td>
             </tr>
             <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.render">Text Rendering &amp; Scaling</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val cmp-highlight" data-i18n="cmp.par.render">Sharp HiDPI/Retina SVG &amp; Canvas (Crisp at any zoom)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.render">Fixed raster canvas (Bitmap scaling, prone to blur)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.render">Direct raster (Native glyph compositing)</span>
-              </td>
+              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.render">How text is drawn</th>
+              <td class="cmp-col-highlight"><span class="cmp-val" data-i18n="cmp.par.render">Browser text (DOM / SVG) and canvas sprites at device resolution</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.jassub.render">libass bitmaps at the render size, composited with WebGL</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.libass.render">libass bitmaps blended by the player</span></td>
             </tr>
             <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.a11y">Selectable Text &amp; A11y</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val cmp-highlight" data-i18n="cmp.par.a11y">Yes in DOM (Screen readers, copy/paste, text search)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.a11y">No (Opaque canvas pixels)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.a11y">No (Video overlay pixels)</span>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.memory">Memory &amp; Mobile</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val cmp-highlight" data-i18n="cmp.par.memory">Low heap, battery-friendly (Browser-managed GC)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.memory">Heavy WASM heap (64MB+ allocated linear memory)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.memory">N/A (Native OS memory management)</span>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.parity">ASS Quirks Parity</th>
-              <td class="cmp-col-highlight">
-                <span class="cmp-val" data-i18n="cmp.par.parity">High web parity with dual engine (Dialogue + Worker)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.jassub.parity">100% C parity (Direct execution of libass)</span>
-              </td>
-              <td>
-                <span class="cmp-val" data-i18n="cmp.libass.parity">Reference implementation (De facto standard)</span>
-              </td>
+              <th scope="row" class="cmp-dim-cell" data-i18n="cmp.row.parity">Difference from libass</th>
+              <td class="cmp-col-highlight"><span class="cmp-val" data-i18n="cmp.par.parity">Mean 1.8 / 255 (opening) and 2.8 / 255 (ending) on Yomi no Tsugai 15</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.jassub.parity">None: it is libass</span></td>
+              <td><span class="cmp-val" data-i18n="cmp.libass.parity">The reference</span></td>
             </tr>
           </tbody>
         </table>
       </div>
-
-      <div class="cmp-cards">
-        <article class="card cmp-card">
-          <div class="cmp-card-icon" aria-hidden="true">⏱</div>
-          <h3 data-i18n="cmp.card.frametimes.title">Frametimes &amp; Stutter-Free Playback</h3>
-          <p data-i18n="cmp.card.frametimes.desc">Web video playback demands consistent 16.6ms (60 fps) presentation. Passing multi-megabyte frame buffers between WebAssembly workers and the main thread induces latency and micro-stutter. PAR renders standard dialogue directly via CSS transforms and offloads heavy drawings, keeping frametimes rock solid.</p>
-        </article>
-        <article class="card cmp-card">
-          <div class="cmp-card-icon" aria-hidden="true">⚡</div>
-          <h3 data-i18n="cmp.card.wasm.title">The Hidden Cost of WebAssembly</h3>
-          <p data-i18n="cmp.card.wasm.desc">JASSUB packages libass, HarfBuzz, and FreeType into a 2.5–5 MB WebAssembly binary. On mobile connections, downloading and compiling this payload causes visible startup delays and locks 64MB+ of linear heap memory, impacting device battery life.</p>
-        </article>
-        <article class="card cmp-card">
-          <div class="cmp-card-icon" aria-hidden="true">◈</div>
-          <h3 data-i18n="cmp.card.dualpath.title">PAR’s Dual-Path Web Architecture</h3>
-          <p data-i18n="cmp.card.dualpath.desc">Engineered specifically for web browsers: dialogue lines render in native DOM/SVG with crisp subpixel antialiasing and full accessibility. Complex drawings, clips, and transforms seamlessly route to an offscreen Canvas2D worker pool. You get instant load times, sharp text, and zero dependencies.</p>
-        </article>
-      </div>
+      <p class="hint cmp-method" data-i18n="cmp.method">Measured on 2026-12-28. Sizes: gzip -9 of the published files. Start: local files, the 286-line sample script, headless Chromium on 4 CPU cores with software rendering, a fresh browser per run. Difference from libass: Chrome on a T4 GPU against libass through ffmpeg (CHANGELOG 0.3.12). Measure your own file in the bench above.</p>
     </section>
   </main>
   <footer class="foot wrap"><span>MIT &copy; Pulsariums</span><span class="muted" data-i18n="foot.note">Rendered with the local PAR source from this repository.</span></footer>

@@ -143,60 +143,12 @@ th.cmp-col-highlight {
   background-color: color-mix(in srgb, var(--accent-soft) 50%, var(--card));
 }
 
-.cmp-highlight {
-  color: var(--accent);
-  font-weight: 600;
-}
 
 .cmp-val {
   display: block;
 }
 
-.cmp-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-  gap: 16px;
-}
-
-.cmp-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border-radius: 12px;
-  padding: 20px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.cmp-card:hover {
-  border-color: var(--accent);
-  box-shadow: var(--shadow);
-}
-
-.cmp-card-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.cmp-card h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text);
-  margin: 0;
-}
-
-.cmp-card p {
-  font-size: 13.5px;
-  line-height: 1.6;
-  color: var(--muted);
-  margin: 0;
-}
+.cmp-method { margin-top: 12px; max-width: 90ch; }
 
 @media (max-width: 768px) {
   #compare {
