@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-28
+
+### Changed
+- A line document (`ScriptLines`) is parsed from its lines; the text is never joined. The joined copy (about 60 MB for a 30 MB script) stayed alive through every event's text, because the parsed fields were substrings of it.
+
 ## [0.3.7] - 2026-12-28
 
 ### Changed

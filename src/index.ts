@@ -9,7 +9,7 @@
 import { PARRenderer } from './core/Renderer';
 import type { PAROptions } from './types/options';
 
-export const VERSION = '0.3.7';
+export const VERSION = '0.3.8';
 
 /** Creates a renderer and mounts its overlay. See `PAROptions`. */
 export const create = (options: PAROptions): PARRenderer => new PARRenderer(options);

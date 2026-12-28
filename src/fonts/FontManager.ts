@@ -75,7 +75,7 @@ export class FontManager implements FontEnv {
   }
 
   /** New script: recompute needed fonts, load its `[Fonts]` section, drop embedded faces it no longer carries. */
-  setScript(text: string | null, lines: readonly PreparedLine[], styles: Map<string, AssStyle>, fromStyles = false, usage?: Map<string, FontUse>): void {
+  setScript(text: string | readonly string[] | null, lines: readonly PreparedLine[], styles: Map<string, AssStyle>, fromStyles = false, usage?: Map<string, FontUse>): void {
     const gen = ++this.gen;
     this.warns.clear();
     this.usage = usage ?? (fromStyles ? styleUsage(styles) : collectUsage(lines, styles));

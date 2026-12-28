@@ -29,6 +29,8 @@ const EMPTY: SourceStatsReport = { windowEvents: 0, windowRange: null, loading: 
  * Where the loaded script lives: either parsed whole (a text, the classic path) or behind a `WindowFeed` (a `SubtitleSource`:
  * only a sliding window of events exists in memory). The renderer only talks to this class.
  */
+const isEmptyLines = (lines: readonly string[]): boolean => lines.length === 0 || (lines.length === 1 && lines[0] === '');
+
 export class ScriptHost {
   private full: ParsedScript | null = null;
   /** The text `full` was parsed from (an edit of a few lines is patched, see `patchScript`). */
@@ -87,20 +89,22 @@ export class ScriptHost {
         this.text = null;
         return this.applyPatch(patch);
       }
-      text = input.lines.join('\n');
+      // Parsed from the lines themselves: a joined copy (60 MB for a 30 MB file) would stay alive through every event's text.
+      text = null;
     } else text = input || null;
+    const src: string | readonly string[] | null = isScriptLines(input) ? (isEmptyLines(input.lines) ? null : input.lines) : text;
     const patch = !isScriptLines(input) && text && this.full && this.text && !this.feed ? patchScript(this.text, this.full, text) : null;
     this.text = text;
     this.lines = isScriptLines(input) ? { doc: input } : null;
     if (patch) return this.applyPatch(patch);
     this.feed?.dispose();
-    [this.feed, this.win, this.full, this.ready] = [null, null, text ? parseScript(text) : null, false];
+    [this.feed, this.win, this.full, this.ready] = [null, null, src ? parseScript(src) : null, false];
     this.lineIndex = this.lines && this.full ? lineIndexOf(this.lines.doc.lines, this.full) : null;
     scene().setScript(this.full);
     this.d.reset();
     // A large script is not prepared up front (see `Timeline.lazy`): its fonts come from a scan of the events.
     const big = !!this.full && this.full.events.length > LAZY_PREPARE_LINES;
-    fonts.setScript(text, big ? [] : scene().prepared, this.styles, false, big ? scanUsage(this.full!.events, this.styles) : undefined);
+    fonts.setScript(src, big ? [] : scene().prepared, this.styles, false, big ? scanUsage(this.full!.events, this.styles) : undefined);
   }
 
   /** A few changed lines: the other events keep their prepared lines and their sprites, the fonts only learn the new lines. */

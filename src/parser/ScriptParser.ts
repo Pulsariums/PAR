@@ -50,8 +50,9 @@ const parseEvents = (sec: Section, legacy: boolean, events: AssEvent[], counter:
  * Parses a complete .ass/.ssa file. Never throws: missing sections fall back to defaults and
  * malformed records are reported in `warnings`. Output is deterministic for a given input.
  */
-export const parseScript = (text: string): ParsedScript => {
-  const sections = splitSections(text);
+/** `input`: the script's text, or its lines (a line document: parsed without joining them). */
+export const parseScript = (input: string | readonly string[]): ParsedScript => {
+  const sections = splitSections(input);
   const infoSec = sections.find((s) => s.name === 'script info');
   const info = parseScriptInfo(infoSec?.lines ?? []);
   const ssa = /^v4\.00$/i.test(info.scriptType.trim());

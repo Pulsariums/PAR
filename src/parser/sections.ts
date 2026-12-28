@@ -11,10 +11,10 @@ export interface Section {
 }
 
 /** Splits a script into sections. Handles BOM, CRLF/CR/LF, blank lines and `;` comments. */
-export const splitSections = (text: string): Section[] => {
+export const splitSections = (input: string | readonly string[]): Section[] => {
   const sections: Section[] = [];
   let current: Section | null = null;
-  const lines = text.replace(/^﻿/, '').split(/\r\n|\r|\n/);
+  const lines = typeof input === 'string' ? input.replace(/^﻿/, '').split(/\r\n|\r|\n/) : linesOf(input);
   lines.forEach((line, i) => {
     const t = line.trim();
     if (t === '' || t.startsWith(';')) return;
@@ -27,6 +27,23 @@ export const splitSections = (text: string): Section[] => {
     if (current) current.lines.push({ text: line.replace(/^\s+/, ''), lineNo: i + 1 });
   });
   return sections;
+};
+
+/**
+ * A line document's lines, as `text.split(/\r\n|\r|\n/)` of their join would give them, without joining: a line keeps its own
+ * string (a substring of a joined 30 MB text would keep the whole text alive for as long as any event points into it).
+ */
+const linesOf = (input: readonly string[]): string[] => {
+  const out: string[] = [];
+  input.forEach((l, i) => {
+    const line = i === 0 ? l.replace(/^\ufeff/, '') : l;
+    if (line.indexOf('\r') < 0) { out.push(line); return; }
+    const parts = line.split(/\r\n|\r/);
+    // A trailing `\r` and the join's `\n` make one break: no empty line after it, except at the very end.
+    if (i < input.length - 1 && line.endsWith('\r')) parts.pop();
+    for (const p of parts) out.push(p);
+  });
+  return out;
 };
 
 /** `Key: value` => [key, value] (split at the first colon); null when there is no colon. */

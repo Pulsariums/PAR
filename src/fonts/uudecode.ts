@@ -63,7 +63,8 @@ const FONT_LINE = /^fontname\s*:\s*(.+)$/i;
  * Inside an open font every non-empty line is data, except `fontname:` and the known section headers.
  * `[Graphics]` (and every other section) is ignored.
  */
-export const extractEmbeddedFiles = (text: string): EmbeddedFile[] => {
+/** `text`: the script's text or its lines (a line document's lines are read as they are, never joined). */
+export const extractEmbeddedFiles = (text: string | readonly string[]): EmbeddedFile[] => {
   const files: EmbeddedFile[] = [];
   let inFonts = false;
   let name: string | null = null;
@@ -73,7 +74,7 @@ export const extractEmbeddedFiles = (text: string): EmbeddedFile[] => {
     name = null;
     rows = [];
   };
-  for (const raw of text.replace(/^﻿/, '').split(/\r\n|\r|\n/)) {
+  for (const raw of typeof text === 'string' ? text.replace(/^﻿/, '').split(/\r\n|\r|\n/) : text) {
     const line = raw.trim();
     const header = /^\[([^\]]+)\]$/.exec(line);
     if (header && KNOWN_SECTIONS.has(header[1].trim().toLowerCase())) {
