@@ -1,5 +1,5 @@
 import { specKey } from './key';
-import { makeSurface, type Sprite } from './raster';
+import { makeSurface, surfaceContext, type Sprite } from './raster';
 import type { SpriteSpec } from './types';
 
 /** Opaque colour a plain single-colour sprite is tinted with; the shape (glyph, size, blur) is shared through a white mask. */
@@ -25,7 +25,7 @@ export const maskOf = (s: SpriteSpec): Mask | null => {
 /** The mask recoloured: source-in keeps its alpha (blur included) and replaces the colour. */
 export const tint = (m: Sprite, colour: string): Sprite | null => {
   const canvas = makeSurface(m.w, m.h);
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+  const ctx = surfaceContext(canvas) as CanvasRenderingContext2D | null;
   if (!ctx) return null;
   ctx.drawImage(m.canvas as CanvasImageSource, 0, 0);
   ctx.globalCompositeOperation = 'source-in';

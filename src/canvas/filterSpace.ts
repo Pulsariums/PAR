@@ -1,4 +1,4 @@
-import { makeSurface } from './raster';
+import { makeSurface, surfaceContext } from './raster';
 
 /**
  * Coordinate space of `ctx.filter` blur lengths in this browser.
@@ -34,8 +34,7 @@ const rowSigma = (row: Uint8ClampedArray, n: number): number => {
 const probe = (): boolean => {
   try {
     const c = makeSurface(32, 32);
-    const ctx = (c as HTMLCanvasElement).getContext('2d') as
-      (CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null);
+    const ctx = surfaceContext(c) as (CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null);
     if (!ctx || typeof ctx.getImageData !== 'function' || !('filter' in ctx)) return false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, 32, 32);

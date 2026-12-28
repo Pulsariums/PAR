@@ -1,6 +1,6 @@
 import type { ClipShape } from '../render/clipCss';
 
-import { makeSurface, type Sprite } from './raster';
+import { makeSurface, surfaceContext, type Sprite } from './raster';
 import type { DrawItem } from './types';
 
 /** A sprite already cut by its clip: draw it as is, at (`x`, `y`) layout units, no transform and no clip. */
@@ -61,7 +61,7 @@ export const bake = (it: DrawItem, sp: Sprite, c: ClipShape): Baked | null => {
   const h = Math.ceil((y1 - y0) * f);
   if (w < 1 || h < 1) return null;
   const canvas = makeSurface(w, h);
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+  const ctx = surfaceContext(canvas) as CanvasRenderingContext2D | null;
   if (!ctx) return null;
   ctx.setTransform(f, 0, 0, f, -x0 * f, -y0 * f);
   ctx.clip(new Path2D(c.d));

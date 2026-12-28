@@ -2,9 +2,9 @@
 export const blurWorks = (make: (w: number, h: number) => OffscreenCanvas): boolean => {
   try {
     const src = make(16, 16);
-    const a = src.getContext('2d');
+    const a = src.getContext('2d', { willReadFrequently: true });
     const dst = make(16, 16);
-    const b = dst.getContext('2d');
+    const b = dst.getContext('2d', { willReadFrequently: true });
     if (!a || !b || !('filter' in b)) return false;
     a.fillStyle = '#fff';
     a.fillRect(6, 6, 4, 4);

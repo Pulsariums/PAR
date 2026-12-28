@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-28
+
+### Changed
+- Off-screen surfaces (sprites, white masks, tints, clip cuts and the capability probes) ask for a CPU canvas (`willReadFrequently`). Chromium backed each with the GPU when hardware acceleration is on: every small text raster went through the GPU process and `transferToImageBitmap` waited on it (the same slowdown as pdf.js #22645). With thousands of sprites that process saturated and the page thread's frames waited behind it: a frame-by-frame ending on an accelerated canvas plays at 53 fps instead of 1.2, the opening at 59 instead of 51. The visible layer canvases stay on the GPU; output in software raster is unchanged.
+
 ## [0.3.9] - 2026-12-28
 
 ### Changed

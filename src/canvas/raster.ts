@@ -28,7 +28,15 @@ export const makeSurface = (w: number, h: number): Surface => {
   return c;
 };
 
-const ctxOf = (c: Surface): Ctx | null => c.getContext('2d') as Ctx | null;
+/**
+ * Off-screen surfaces (sprites, masks, tints, clip cuts, probes) are drawn on the CPU. Chromium otherwise backs each one with the GPU:
+ * every small text raster then goes through the GPU process and `transferToImageBitmap` waits on it (pdf.js #22645: about 18x
+ * slower with the GPU on). With a few thousand sprites that process saturates and the page thread's own frames wait behind it (an
+ * ending at 1.2 fps on an accelerated canvas, 23 fps with CPU surfaces). `willReadFrequently` is the standard way to ask for a CPU
+ * surface; the visible layer canvases stay on the GPU. CPU raster is also the raster the reference tests compare against.
+ */
+export const surfaceContext = (c: Surface): Ctx | null => c.getContext('2d', { willReadFrequently: true }) as Ctx | null;
+const ctxOf = surfaceContext;
 
 let support: boolean | null = null;
 /** Forget the capability probe (tests swap the canvas implementation). */
