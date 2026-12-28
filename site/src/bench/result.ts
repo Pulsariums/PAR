@@ -1,6 +1,6 @@
 import type { RunStats } from './summary';
 
-export const SCHEMA = 'par-bench/1';
+export const SCHEMA = 'par-bench/2';
 
 export interface Env { userAgent: string; cores: number | null; memoryGB: number | null; dpr: number; gpu: string | null; softwareGpu: boolean }
 
@@ -17,11 +17,11 @@ export interface RunRecord {
 export interface CompareRecord { region: { start: number; end: number }; t: number; mean: number; over8: number }
 
 export interface BenchResult {
-  schema: typeof SCHEMA;
+  schema: string;
   par: string;
   at: string;
   env: Env;
-  input: { sha: string; events: number; durationS: number; layout: [number, number]; video: { width: number; height: number } | null; fps: number; fonts: number; missingFonts: string[] };
+  input: { sha: string; events: number; durationS: number; layout: [number, number]; video: { width: number; height: number } | null; virtual?: { width: number; height: number; fps: number } | null; fps: number; fonts: number; missingFonts: string[] };
   settings: { variants: string[]; repeat: number; compareFrames: number; leadS: number };
   rows: RunRecord[];
   libass: CompareRecord[];
@@ -29,7 +29,7 @@ export interface BenchResult {
   libassSkipped?: string;
 }
 
-export const isResult = (v: unknown): v is BenchResult => !!v && typeof v === 'object' && (v as { schema?: unknown }).schema === SCHEMA;
+export const isResult = (v: unknown): v is BenchResult => !!v && typeof v === 'object' && /^par-bench\/[12]$/.test(String((v as { schema?: unknown }).schema));
 
 const key = (r: { region: { start: number; end: number }; variant: string }): string => `${r.region.start}-${r.region.end}-${r.variant}`;
 
@@ -54,8 +54,8 @@ export const summaryText = (res: BenchResult, base: BenchResult | null): string 
     const s = row.stats, b = baselineRow(base, res, row)?.stats;
     const d = (v: number, w: number | undefined): string => (w === undefined ? '' : ` (${v - w >= 0 ? '+' : ''}${Math.round((v - w) * 10) / 10})`);
     const lib = row.variant === res.settings.variants[0] ? meanDiff(res, row.region) : null;
-    out.push(`${sec(row.region.start)}-${sec(row.region.end)} s [${row.variant}] fps ${s.fps}${d(s.fps, b?.fps)} · p50/p95/p99 ${s.frameMs.p50}/${s.frameMs.p95}/${s.frameMs.p99} ms · >33 ${s.over33}${d(s.over33, b?.over33)} · >50 ${s.over50}${d(s.over50, b?.over50)} · PAR p95 ${s.parMs.p95} ms · pending max ${s.pendingMax} · built ${s.built} · heap ${s.heapMB.max ?? '?'} MB${lib ? ` · libass ${lib.mean}/255, ${lib.over8}% >8` : ''}${row.fpsAll.length > 1 ? ` · runs ${row.fpsAll.join('/')}` : ''}`);
-    for (const f of s.longFrames.slice(0, 3)) out.push(`  ${sec(f.media)} s ${f.ms} ms: ${f.cause}${f.causeMs ? ` ${f.causeMs} ms` : ''}${f.top[0] ? ` (${f.top[0].name})` : ''}`);
+    out.push(`${sec(row.region.start)}-${sec(row.region.end)} s [${row.variant}] fps ${s.fps}${d(s.fps, b?.fps)} · p50/p95/p99 ${s.frameMs.p50}/${s.frameMs.p95}/${s.frameMs.p99} ms · >33 ${s.over33}${d(s.over33, b?.over33)} · >50 ${s.over50}${d(s.over50, b?.over50)} · PAR p95 ${s.parMs.p95} ms · behind ${s.behindFrames} frames (max ${s.behindMaxMs} ms) · seek ${s.seekMs ?? '?'} ms · start ${s.startMs ?? '?'} ms · sprite draw p95 ${s.compositeMs.p95} ms · thread busy ${s.mainBusyPct ?? '?'}% · pending max ${s.pendingMax} · built ${s.built} · heap ${s.heapMB.max ?? '?'} MB · sprites ${s.spriteMBMax} MB${lib ? ` · libass ${lib.mean}/255, ${lib.over8}% >8` : ''}${row.fpsAll.length > 1 ? ` · runs ${row.fpsAll.join('/')}` : ''}`);
+    for (const f of s.longFrames.slice(0, 3)) out.push(`  ${sec(f.media)} s ${f.ms} ms: ${f.causes.map((c) => `${c.kind}${c.ms !== undefined ? ` ${c.ms} ms` : ''}${c.mb !== undefined ? ` -${c.mb} MB` : ''}${c.count !== undefined ? ` ${c.count}` : ''}${c.detail ? ` (${c.detail})` : ''}`).join(', ') || 'unknown'}${f.top[0] ? ` [${f.top[0].name}]` : ''}`);
   }
   if (res.libassSkipped) out.push(`libass: ${res.libassSkipped}`);
   return out.join('\n');

@@ -1,6 +1,6 @@
 export const watchTr = {
   'w.page': 'Oynatıcı',
-  'w.lab': 'Lab',
+  'w.lab': 'Dene',
   'w.stage': 'Video oynatıcı',
   'w.drop': 'Videoyu, altyazıyı ve fontlarını buraya bırak',
   'w.video': 'Video',

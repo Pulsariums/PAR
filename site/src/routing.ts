@@ -1,13 +1,9 @@
-import { requestView, viewFromHash } from './view';
-
-/** Deep links: `#lab` / `#lab-root` open the Studio section in the lab view, `#studio` in whatever view it is in. */
+/** Old deep links (`#lab`, `#lab-root`, `#studio`) land on the Studio section. */
 const LEGACY = /^#(lab|lab-root|studio)$/;
 const TARGET = 'studio-root';
 
 const redirect = (): void => {
   if (!LEGACY.test(location.hash)) return;
-  const v = viewFromHash(location.hash);
-  if (v) requestView(v);
   history.replaceState(null, '', `#${TARGET}`);
   document.getElementById(TARGET)?.scrollIntoView();
 };

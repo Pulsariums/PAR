@@ -5,7 +5,7 @@ import type { Grabber } from './capture';
 import { Libass } from './libass';
 import type { Region } from './regions';
 import { SCHEMA, type BenchResult, type CompareRecord, type RunRecord } from './result';
-import { Sampler } from './sampler';
+import { Sampler, type Frame } from './sampler';
 import { collectEnv } from './env';
 import type { Stage } from './stage';
 import { medianRun, summarize } from './summary';
@@ -31,7 +31,7 @@ export interface CompareShot extends CompareRecord { par: Rgba; lib: Rgba; diff:
 export type Progress =
   | { k: 'load'; label: string } | { k: 'play'; label: string; cur: number; end: number } | { k: 'cmp'; label: string; i: number; n: number };
 
-export interface Hooks { progress(p: Progress): void; signal: AbortSignal; grabber: Grabber | null; grabberError: string | null }
+export interface Hooks { progress(p: Progress): void; signal: AbortSignal; grabber: Grabber | null; grabberError: string | null; live?: (f: Frame) => void }
 
 /** Seconds of normal playback before a region's start: the region is reached the way a viewer reaches it, not by a cold jump into it. */
 export const LEAD_S = 3;
@@ -64,14 +64,27 @@ const settle = async (stage: Stage): Promise<void> => {
 /** Plays one region once on a fresh renderer and returns its numbers. */
 const playRegion = async (stage: Stage, region: Region, variant: Variant, label: string, hooks: Hooks) => {
   hooks.progress({ k: 'load', label });
+  const tStart = performance.now();
   const par = await stage.rebuild(variant);
+  const startMs = Math.round(performance.now() - tStart);
   stage.pause();
-  await stage.seek(Math.max(0, region.start - LEAD_S));
-  await frame(); await frame(); await sleep(300);
-  const sampler = new Sampler(par, () => stage.time, stage.hasVideo ? stage.video : null);
+  // Seek to picture: from asking for the lead-in time to PAR's first presented frame there.
+  const from = Math.max(0, region.start - LEAD_S);
+  par.setDiagnostics(true);
+  const tSeek = performance.now();
+  await stage.seek(from);
+  let seekMs: number | null = null;
+  while (performance.now() - tSeek < 5000) {
+    const d = par.getDiagnostics();
+    if (d && d.presented && Math.abs(d.media - from) < 0.05) { seekMs = Math.round(performance.now() - tSeek); break; }
+    await frame();
+  }
+  await frame(); await sleep(300);
+  const sampler = new Sampler(par, () => stage.time, () => stage.frameMedia, stage.hasVideo ? stage.video : null);
+  sampler.onFrame = hooks.live ?? null;
   sampler.start();
   stage.play();
-  const limit = performance.now() + ((region.end - Math.max(0, region.start - LEAD_S)) * 3 + 15) * 1000;
+  const limit = performance.now() + ((region.end - from) * 3 + 15) * 1000;
   let shown = 0;
   while (!hooks.signal.aborted && stage.time < region.end && performance.now() < limit) {
     await frame();
@@ -79,7 +92,7 @@ const playRegion = async (stage: Stage, region: Region, variant: Variant, label:
     if (stage.hasVideo && stage.video.ended) break;
   }
   stage.pause();
-  return summarize(sampler.stop(), region.start, region.end);
+  return summarize(sampler.stop(), region.start, region.end, stage.fps, seekMs, startMs);
 };
 
 /**
@@ -131,7 +144,7 @@ export const runBench = async (stage: Stage, inputs: Inputs, cfg: RunConfig, hoo
   }
   const result: BenchResult = {
     schema: SCHEMA, par: VERSION, at: new Date().toISOString(), env: collectEnv(),
-    input: { sha: inputs.sha, events: inputs.events, durationS: Math.round(inputs.durationS * 100) / 100, layout: inputs.layout, video: inputs.video, fps: stage.fps, fonts: inputs.fonts.length, missingFonts: inputs.missingFonts },
+    input: { sha: inputs.sha, events: inputs.events, durationS: Math.round(inputs.durationS * 100) / 100, layout: inputs.layout, video: inputs.video, virtual: inputs.video ? null : { ...stage.virtual }, fps: stage.fps, fonts: inputs.fonts.length, missingFonts: inputs.missingFonts },
     settings: { variants: cfg.variants.map((v) => v.id), repeat: cfg.repeat, compareFrames: cfg.compareFrames, leadS: LEAD_S },
     rows, libass: shots.map(({ region, t, mean, over8 }) => ({ region, t, mean, over8 })),
     ...(skipped ? { libassSkipped: skipped } : {}),

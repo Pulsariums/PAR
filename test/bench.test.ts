@@ -5,11 +5,15 @@ import { fmtTime, heavyRegions, parseRanges, parseTime } from '../site/src/bench
 import { baselineRow, isResult, SCHEMA, summaryText, type BenchResult } from '../site/src/bench/result';
 import { sampleTimes } from '../site/src/bench/runner';
 import type { Frame, Sampled } from '../site/src/bench/sampler';
-import { causeOf, medianRun, quantile, summarize } from '../site/src/bench/summary';
+import { causesOf, medianRun, quantile, summarize } from '../site/src/bench/summary';
 import { variantById, VARIANTS } from '../site/src/bench/variants';
 
 const row = (s: number, visible: number, buildMs = 0, newKeys = 0) => ({ s, starts: 0, visible, requests: 0, keys: 0, newKeys, buildMs });
-const frame = (at: number, gap: number, media: number, extra: Partial<Frame> = {}): Frame => ({ at, gap, media, parMs: 1, lines: 1, pending: 0, built: 0, missed: 0, stalls: 0, spriteMB: 0, ...extra });
+const frame = (at: number, gap: number, media: number, extra: Partial<Frame> = {}): Frame => ({
+  at, gap, media, videoMedia: media, parMedia: media, parMs: 1, prepareMs: null, sceneMs: null, domMs: null, canvasMs: null, lines: 1, domLines: 1, canvasLines: 0,
+  pending: 0, missing: 0, built: 0, missed: 0, stalls: 0, hits: 0, misses: 0, evictions: 0, shed: 0, dropped: 0, fillMpx: 0, spriteMB: 0, heapMB: 10,
+  compositeMs: 0, readyS: 5, held: 0, stallMs: 0, busyPct: 0, ...extra,
+});
 const sampled = (frames: Frame[], extra: Partial<Sampled> = {}): Sampled => ({ frames, loafs: [], loafSupported: true, heapStart: 10, heapEnd: 12, heapMax: 15, droppedVideo: null, ...extra });
 
 describe('bench regions', () => {
@@ -48,15 +52,30 @@ describe('bench numbers', () => {
     expect(s.frameMs.max).toBe(60);
     expect(s.built).toBe(9);
     expect(s.heapMB).toEqual({ start: 10, end: 12, max: 15 });
-    expect(s.longFrames[0]).toMatchObject({ ms: 60, cause: 'off-main' });
+    expect(s.longFrames[0]).toMatchObject({ ms: 60 });
+    expect(s.longFrames[0]!.causes.map((c) => c.kind)).toEqual(['par']);
+    expect(s.series.at.length).toBeGreaterThan(0);
   });
 
-  it('names the cause of a long frame from the long animation frames it overlaps', () => {
-    const f = frame(100, 60, 1);
-    expect(causeOf(f, [{ at: 45, dur: 55, scriptMs: 40, layoutMs: 10, top: [{ name: 'draw (par.js)', ms: 30 }] }], true)).toMatchObject({ cause: 'script', causeMs: 40 });
-    expect(causeOf(f, [{ at: 45, dur: 55, scriptMs: 5, layoutMs: 30, top: [] }], true).cause).toBe('layout');
-    expect(causeOf(f, [{ at: 200, dur: 55, scriptMs: 5, layoutMs: 30, top: [] }], true).cause).toBe('off-main');
-    expect(causeOf(f, [], false).cause).toBe('unknown');
+  it('splits a long frame into what was measured: PAR, script, layout, GC, waiting sprites', () => {
+    const f = frame(100, 60, 1, { parMs: 12, prepareMs: 9, heapMB: 20, missing: 2 });
+    const loaf = [{ at: 45, dur: 55, scriptMs: 40, layoutMs: 10, top: [{ name: 'draw (par.js)', ms: 30 }] }];
+    const r = causesOf(f, frame(40, 16, 0.9, { heapMB: 25 }), loaf, true);
+    expect(r.causes).toEqual([
+      { kind: 'par', ms: 12, detail: 'prepare 9' }, { kind: 'script', ms: 40 }, { kind: 'layout', ms: 10 },
+      { kind: 'gc', mb: 5 }, { kind: 'pending', count: 2, detail: 'missing' },
+    ]);
+    expect(r.top[0]!.name).toBe('draw (par.js)');
+    expect(causesOf(frame(100, 60, 1, { parMs: null }), null, [], true).causes).toEqual([{ kind: 'off-main' }]);
+    expect(causesOf(frame(100, 60, 1, { parMs: null }), null, [], false).causes).toEqual([]);
+  });
+
+  it('counts frames where PAR showed an older video frame, and the largest lag', () => {
+    const frames = [frame(0, 16, 1), frame(16, 16, 1.1, { videoMedia: 1.2, parMedia: 1.1 }), frame(32, 16, 1.2, { videoMedia: 1.3, parMedia: 1.2 })];
+    const s = summarize(sampled(frames), 1, 2, 24, 42);
+    expect(s.behindFrames).toBe(2);
+    expect(s.behindMaxMs).toBe(Math.round(3 * 1000 / 24));
+    expect(s.seekMs).toBe(42);
   });
 
   it('takes quantiles and the median run', () => {

@@ -4,23 +4,32 @@ import { drawCard } from '../player/testcard';
 import { VirtualClock } from './clock';
 import type { Variant } from './variants';
 
+/** The virtual video: a picture of fixed resolution that changes only on its own frame boundaries, like a decoded video. */
+export interface VirtualVideo { width: number; height: number; fps: number }
+
 /**
- * The measured picture: a video (or the virtual video, a procedural card at the script's aspect) with PAR on top.
- * Every run builds a fresh renderer (`rebuild`), so no cache of an earlier run is warm and the same run gives the same work.
+ * The measured picture: a video file or the virtual video, with PAR on top. Every run builds a fresh renderer (`rebuild`),
+ * so no cache of an earlier run is warm and the same run gives the same work.
  */
 export class Stage {
   readonly clock = new VirtualClock();
   par: PARRenderer | null = null;
   /** Frame rate PAR plans on: the video's (measured) or the virtual video's. */
   fps = 23.976;
+  virtual: VirtualVideo = { width: 1920, height: 1080, fps: 23.976 };
   private text = '';
   private fonts: FontSpec[] = [];
-  private lastCard = NaN;
+  private shownFrame = -1;
+  /** Media time of the picture on screen now: the virtual frame drawn last, or the video's last presented frame. */
+  frameMedia = 0;
   private raf = 0;
   /** While a comparison captures PAR's pixels the picture behind it is black. */
   private blank = false;
 
   constructor(readonly box: HTMLElement, readonly video: HTMLVideoElement, private readonly card: HTMLCanvasElement) {
+    const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, m: { mediaTime: number }) => void) => number };
+    const onFrame = (_now: number, m: { mediaTime: number }): void => { this.frameMedia = m.mediaTime; v.requestVideoFrameCallback!(onFrame); };
+    v.requestVideoFrameCallback?.(onFrame);
     this.loop();
   }
 
@@ -32,6 +41,15 @@ export class Stage {
   setFonts(fonts: FontSpec[]): void { this.fonts = fonts; }
 
   setAspect(w: number, h: number): void { this.box.style.aspectRatio = `${w} / ${h}`; }
+
+  /** Uses the virtual video with this resolution and frame rate. */
+  setVirtual(v: VirtualVideo): void {
+    this.virtual = v;
+    this.fps = v.fps;
+    this.card.width = v.width; this.card.height = v.height;
+    this.shownFrame = -1;
+    if (!this.hasVideo) this.setAspect(v.width, v.height);
+  }
 
   setVideo(url: string | null): void {
     if (url) { this.video.src = url; this.video.hidden = false; this.card.hidden = true; } else {
@@ -70,16 +88,18 @@ export class Stage {
   setBlank(on: boolean): void {
     this.blank = on;
     this.box.classList.toggle('blank', on);
-    this.lastCard = NaN;
+    this.shownFrame = -1;
   }
 
+  /** The virtual video presents a new picture only when its frame index changes, at its own resolution. */
   private loop = (): void => {
-    if (!this.hasVideo && !this.blank) {
-      const t = this.clock.time;
-      const w = Math.max(320, Math.min(1280, Math.round(this.card.clientWidth * (window.devicePixelRatio || 1))));
-      const h = Math.round(w * (this.box.clientHeight / Math.max(1, this.box.clientWidth)));
-      if (this.card.width !== w || this.card.height !== h) { this.card.width = w; this.card.height = h; this.lastCard = NaN; }
-      if (t !== this.lastCard) { drawCard(this.card, t); this.lastCard = t; }
+    if (!this.hasVideo) {
+      const f = Math.floor(this.clock.time * this.virtual.fps + 1e-6);
+      if (f !== this.shownFrame) {
+        this.shownFrame = f;
+        this.frameMedia = f / this.virtual.fps;
+        if (!this.blank) drawCard(this.card, this.frameMedia);
+      }
     }
     this.raf = requestAnimationFrame(this.loop);
   };

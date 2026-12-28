@@ -1,6 +1,6 @@
 /** Studio section texts. */
 export const studioEn = {
-  'nav.watch': 'Watch', 'nav.lab': 'Lab',
+  'nav.watch': 'Try it',
   'st.labFonts': 'Fonts: report and library', 'st.edit': 'Edit the subtitle',
   'st.editHint': 'Type ASS and it plays after a short pause. The text is kept on the shelf as scratch.ass, so it exports and sizes like any subtitle.',
   'st.editFromSel': 'Load the selected subtitle', 'st.editNew': 'Start from a basic example',
@@ -15,8 +15,7 @@ export const studioEn = {
   'st.optReading': 'Reading the script...', 'st.optRunning': 'Optimizing: {pct}%', 'st.optDone': 'Done. The result is not on the shelf yet.', 'st.optNothing': 'Nothing to merge in this script at this fps and tolerance.',
   'st.optResult': '{a} events -> {b} ({pct} % fewer), {size0} -> {size1}, {s} s\n{chains} runs found, {merged} merged events, {rej} rejected by the check, {ord} kept for drawing order, worst error {err} % of the allowed',
   'st.optAdd': 'Add to the shelf', 'st.optSave': 'Download .ass', 'st.optCopy': 'Copy the numbers',
-  'st.title': 'Try it on your own files',
-  'st.view': 'View', 'st.view.watch': 'Watch', 'st.view.lab': 'Lab', 'st.ref': 'Reference: features and code',
+  'st.title': 'Try it on your own files', 'st.ref': 'Reference: features and code',
   'st.shelves': 'Media shelf',
   'st.videos': 'Videos',
   'st.subs': 'Subtitles',

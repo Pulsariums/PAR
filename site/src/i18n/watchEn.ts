@@ -1,6 +1,6 @@
 export const watchEn = {
   'w.page': 'Player',
-  'w.lab': 'Lab',
+  'w.lab': 'Try it',
   'w.stage': 'Video player',
   'w.drop': 'Drop a video, a subtitle and your fonts here',
   'w.video': 'Video',

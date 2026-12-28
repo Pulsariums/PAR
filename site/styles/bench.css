@@ -55,8 +55,6 @@
 .btable th[scope="row"], .btable td:nth-child(2) { text-align: left; }
 .btable tbody tr:last-child > * { border-bottom: 0; }
 .bd { color: var(--muted); font-size: 11.5px; } .bd.good { color: var(--ok); } .bd.bad { color: var(--bad); }
-.bcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; align-items: start; }
-.bcols h4 { margin: 0 0 6px; font-size: 13px; }
 .blong li { padding: 6px 8px; border-radius: 8px; background: var(--bg-2); font-size: 12.5px; overflow-wrap: anywhere; }
 .bshot { display: grid; gap: 4px; margin-bottom: 10px; }
 .bpics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -71,6 +69,43 @@
 }
 @media (max-width: 720px) {
   .bench { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "in" "reg" "res"; }
-  .bcols { grid-template-columns: minmax(0, 1fr); }
+
+  .blive { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.bp .hint:empty, .bcols:has(> #bLong:empty + #bShots:empty) { display: none; }
+.bp .hint:empty { display: none; }
+
+/* Live numbers under the picture: a fixed grid of cells, so long values wrap inside their cell. */
+.blive-bar { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.blive { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; min-width: 0; }
+.blive div, .bkv div { min-width: 0; }
+.blive dt, .bkv dt { font-size: 11px; color: var(--muted); }
+.blive dd, .bkv dd { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.blive dd.bad { color: var(--bad); font-weight: 600; }
+@media (max-width: 720px) { .blive-bar { grid-template-columns: auto minmax(0, 1fr); } .blive { grid-column: 1 / -1; } }
+
+.btable tbody tr { cursor: pointer; }
+.btable tbody tr.on > * { background: var(--b-res-bg); }
+.btable tbody tr:focus-visible { outline: 2px solid var(--b-res); outline-offset: -2px; }
+.bdetail { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.bdetail[hidden] { display: none; }
+.bchart-box { display: grid; gap: 8px; min-width: 0; }
+.bdetail h4 { margin: 0; font-size: 13px; }
+#bChart { width: 100%; height: 180px; display: block; border-radius: 8px; background: var(--bg-2); }
+.blegend { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.blegend .k { display: inline-block; width: 12px; height: 4px; border-radius: 2px; }
+.k-frame { background: var(--b-in); } .k-heap { background: var(--b-res); } .k-sprite { background: var(--accent); }
+.bkv { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.bkv .wide { grid-column: 1 / -1; }
+#bLong { display: grid; gap: 6px; min-width: 0; }
+.bcauses { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.bcauses li { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; background: var(--bg-2); border: 1px solid var(--line); }
+.bcauses .c-par { color: var(--b-in); border-color: var(--b-in); }
+.bcauses .c-gc, .bcauses .c-pending { color: var(--b-reg); border-color: var(--b-reg); }
+.bcauses .c-script, .bcauses .c-layout { color: var(--bad); border-color: var(--bad); }
+.blong .muted { font-size: 11.5px; color: var(--muted); }
+
+.bfold { border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
+.bfold > summary { cursor: pointer; padding: 8px 0; font-size: 13px; font-weight: 600; color: var(--b-reg); }
+.bfold[open] { padding-bottom: 10px; }
+.bpre { margin: 0 0 8px; max-height: 320px; overflow: auto; font: 11.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-2); border-radius: 8px; padding: 8px; }
+@media (max-width: 900px) { .bdetail { grid-template-columns: minmax(0, 1fr); } }

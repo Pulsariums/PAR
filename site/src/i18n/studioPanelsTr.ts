@@ -27,7 +27,7 @@ export const studioPanelsTr = {
   'st.fwdF': '1 kare ileri', 'st.fwd1': '1 sn ileri', 'st.fwd5': '5 sn ileri', 'st.seek': 'Zaman çizgisi',
   'st.auto': 'otomatik',
   'st.stage': 'Altyazı oynatıcı. Oynatmak ya da duraklatmak için Boşluk tuşuna basın.',
-  'st.sub': 'İzle yalnızca oynatıcıdır: rafa bir video, altyazı ve font ekleyin ve PAR makinenizde nasıl çalışıyor görün; başka hiçbir şey ölçülmez ya da çizilmez. Lab; dışa aktarmayı, seçenekleri, altyazı düzenleyiciyi, iyileştiriciyi, yazı tipi kitaplığını ve bir başvuru bölümünü ekler. Ölçüm aşağıdaki tezgâhta yapılır. 100 MB\'lık bir betik akıcı oynar, çünkü bellekte her an yalnızca birkaç saniyesi vardır. Her şey bu cihazda kalır.',
+  'st.sub': 'Rafa bir video, altyazı ve font ekleyin (ya da bir örnek seçin) ve PAR\'ın bunları makinenizde nasıl çizdiğini izleyin. Dışa aktarma, uzman ayarları, altyazı düzenleyici, iyileştirici, font kütüphanesi, yerleşim kontrolü ve özellik başvurusu gerektiğinde oynatıcının altında açılır. 100 MB\'lık bir betik bile akıcı oynar, çünkü bellekte her an yalnızca birkaç saniyesi bulunur. Her şey bu cihazda kalır.',
   'st.export': 'Seçili altyazının boyutları ve dışa aktarma',
   'st.s.empty': 'Boyutunu, XPAR ve PAR boyutlarını ve PlayRes değerini görmek için bir altyazı seçin.',
   'st.keys': 'Görüntüye tıklayın, sonra: Boşluk ya da K oynat / duraklat, Sol / Sağ ya da , / . bir kare, Shift + ok 1 sn, J / L 5 sn, [ / ] önceki / sonraki satır, Home / End.',

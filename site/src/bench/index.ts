@@ -13,7 +13,9 @@ import { BENCH_HTML } from './markup';
 import { fmtTime, heavyRegions, parseRanges, parseTime, type Region } from './regions';
 import { renderRegions } from './regionsView';
 import { isResult, summaryText, type BenchResult } from './result';
-import { renderLong, renderShots, renderTable } from './resultView';
+import { LivePanel } from './live';
+import { renderDetail, renderShots, renderTable } from './resultView';
+import { Sampler } from './sampler';
 import { runBench, type CompareShot, type Inputs, type Progress, type RunConfig } from './runner';
 import { Stage } from './stage';
 import { variantById, VARIANTS } from './variants';
@@ -47,6 +49,11 @@ export const initBench = (root: HTMLElement): BenchApi => {
   let ready: Promise<void> = Promise.resolve();
   let analyzer: Worker | null = null;
   let analyzeId = 0;
+  let source: 'virtual' | 'file' = 'virtual';
+  let selected = 0;
+  let analysis: { text: string; report: unknown } | null = null;
+  let preview: Sampler | null = null;
+  const live = new LivePanel($('bLive'), () => stage.fps);
   const api: BenchApi = { state: 'idle', result: null, error: null, whenReady: () => ready, run: (c) => run(c), setBaseline: (j) => setBase(j) };
 
   try { const s = localStorage.getItem(BASE_KEY); if (s) { const v = JSON.parse(s) as unknown; if (isResult(v)) base = v; } } catch { /* no baseline */ }
@@ -68,13 +75,17 @@ export const initBench = (root: HTMLElement): BenchApi => {
       li.append(k, n, x);
       return li;
     }));
-    $('bFpsRow').hidden = !!files.video;
+    const file = source === 'file';
+    $('bVirtualRow').hidden = file;
+    $('bVidRow').hidden = !file;
+    $('bSrc').querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === source)));
   };
+  const useVideo = (): boolean => source === 'file' && !!files.video;
 
   const take = (list: Iterable<File>): Promise<void> => {
     for (const f of list) {
       const k = kindOf(f);
-      if (k === 'sub') files.sub = f; else if (k === 'video') files.video = f; else if (k === 'font' || k === 'zip') files.fonts.push(f);
+      if (k === 'sub') files.sub = f; else if (k === 'video') { files.video = f; source = 'file'; } else if (k === 'font' || k === 'zip') files.fonts.push(f);
     }
     return load();
   };
@@ -87,7 +98,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
     });
     $('bRegHint').textContent = !inputs ? t('b.regNone') : regions.length ? '' : t('b.regEmpty');
   };
-  const syncRun = (): void => { $<HTMLButtonElement>('bRun').disabled = !inputs || !chosen.size || !!abort; };
+  const syncRun = (): void => { $<HTMLButtonElement>('bRun').disabled = !inputs || !chosen.size || !!abort; $<HTMLButtonElement>('bPlay').disabled = !inputs || !!abort; };
 
   const analyze = (text: string, fps: number): Promise<Region[]> => new Promise((done) => {
     analyzer ??= new Worker(new URL('./analyze/worker.ts', import.meta.url), { type: 'module' });
@@ -98,35 +109,51 @@ export const initBench = (root: HTMLElement): BenchApi => {
       if (m.id !== id) return;
       if (m.op === 'progress') { $('bRegHint').textContent = t('b.scan', { p: Math.round(m.fraction * 100) }); return; }
       w.removeEventListener('message', onMsg);
+      analysis = m.op === 'done' ? { text: m.text, report: m.report } : null;
+      drawAnalysis();
       done(m.op === 'done' ? heavyRegions(m.report.seconds, m.report.input.durationS) : []);
     };
     w.addEventListener('message', onMsg);
     w.postMessage({ op: 'run', id, blob: new Blob([text]), kind: 'ass', fps, width: 0 } satisfies ToAnalyzeWorker);
   });
 
+  const drawAnalysis = (): void => {
+    $('bAnalysis').hidden = !analysis;
+    $('bAnalysisText').textContent = analysis?.text ?? '';
+  };
+  /** Size of the virtual video: the script's own PlayRes, or a chosen size. */
+  const virtualSize = (written: { x: number; y: number } | null): [number, number] => {
+    const v = $<HTMLSelectElement>('bRes').value;
+    if (v !== 'script') { const [w, h] = v.split('x').map(Number); return [w!, h!]; }
+    return written && written.x > 0 && written.y > 0 ? [written.x, written.y] : [1920, 1080];
+  };
+
   let videoSrc: string | null = null;
   const load = async (): Promise<void> => {
     drawFiles();
+    stopPreview();
     api.state = 'loading';
     ready = (async () => {
       if (videoSrc) { URL.revokeObjectURL(videoSrc); videoSrc = null; }
-      if (files.video) {
-        videoSrc = await videoUrl(files.video, (p) => info(t('b.remux', { p: Math.round(p * 100) })));
+      const text = files.sub ? await files.sub.text() : null;
+      const script = text ? parseScript(text) : null;
+      const written = script ? writtenPlayRes(script.info) : null;
+      if (useVideo()) {
+        videoSrc = await videoUrl(files.video!, (p) => info(t('b.remux', { p: Math.round(p * 100) })));
         stage.setVideo(videoSrc);
         if (stage.video.readyState < 1) await new Promise((r) => stage.video.addEventListener('loadedmetadata', r, { once: true }));
         stage.fps = (await probeFps(videoSrc)) ?? 23.976;
       } else {
         stage.setVideo(null);
-        stage.fps = Number($<HTMLSelectElement>('bFps').value);
+        const [w, h] = virtualSize(written);
+        stage.setVirtual({ width: w, height: h, fps: Number($<HTMLSelectElement>('bFps').value) });
       }
-      if (!files.sub) { inputs = null; regions = []; chosen.clear(); info(() => (files.video ? t('b.videoFps', { fps: stage.fps }) : t('b.noVideo'))); drawRegions(); syncRun(); return; }
-      const text = await files.sub.text();
+      const where = (): string => (stage.hasVideo ? t('b.videoFps', { fps: stage.fps }) : source === 'file' ? t('b.needVideo') : t('b.virtualOn', { w: stage.virtual.width, h: stage.virtual.height, fps: stage.fps }));
+      if (!text || !script) { inputs = null; analysis = null; drawAnalysis(); regions = []; chosen.clear(); info(where); drawRegions(); syncRun(); return; }
       const fonts = await fontBytes(files.fonts);
-      const script = parseScript(text);
-      const written = writtenPlayRes(script.info);
       const durationS = script.events.reduce((m, e) => Math.max(m, e.end), 0);
       if (stage.hasVideo && stage.video.videoWidth) stage.setAspect(stage.video.videoWidth, stage.video.videoHeight);
-      else if (written.x > 0 && written.y > 0) stage.setAspect(written.x, written.y); else stage.setAspect(16, 9);
+      else stage.setAspect(stage.virtual.width, stage.virtual.height);
       stage.setScript(text);
       stage.setFonts(fonts.map((f) => f.bytes));
       const par = await stage.rebuild(VARIANTS[0]!);
@@ -138,7 +165,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
         video: stage.hasVideo ? { width: stage.video.videoWidth, height: stage.video.videoHeight } : null, missingFonts: report.missing.map((m) => m.name),
       };
       const inp = inputs;
-      info(() => `${t('b.script', { events: inp.events.toLocaleString('en-US'), dur: fmtTime(durationS), w: res.width, h: res.height })} · ${stage.hasVideo ? t('b.videoFps', { fps: stage.fps }) : t('b.noVideo')} ${inp.missingFonts.length ? t('b.missing', { list: inp.missingFonts.join(', ') }) : t('b.allFonts')}`);
+      info(() => `${t('b.script', { events: inp.events.toLocaleString('en-US'), dur: fmtTime(durationS), w: res.width, h: res.height })} · ${where()} ${inp.missingFonts.length ? t('b.missing', { list: inp.missingFonts.join(', ') }) : t('b.allFonts')}`);
       regions = [...regions.filter((r) => r.manual), ...await analyze(text, stage.fps)];
       chosen = new Set(regions.map((_, i) => i));
       drawRegions();
@@ -155,7 +182,32 @@ export const initBench = (root: HTMLElement): BenchApi => {
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer?.files.length) void take([...e.dataTransfer.files]); });
-  $<HTMLSelectElement>('bFps').addEventListener('change', () => { if (!files.video) void load(); });
+  for (const id of ['bFps', 'bRes']) $<HTMLSelectElement>(id).addEventListener('change', () => { if (!useVideo()) void load(); });
+  $('bSrc').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-src]');
+    if (!b || abort || b.dataset.src === source) return;
+    source = b.dataset.src as 'virtual' | 'file';
+    void load();
+  });
+
+  // ---- preview: play the picture with the live numbers, outside a run ----
+  const fmtClock = (): void => { $('bTime').textContent = fmtTime(stage.time); };
+  const stopPreview = (): void => {
+    if (!preview) return;
+    preview.stop(); preview = null;
+    stage.pause();
+    $('bPlay').textContent = t('ctl.play');
+  };
+  $('bPlay').addEventListener('click', () => {
+    if (abort || !stage.par) return;
+    if (preview) { stopPreview(); return; }
+    live.reset();
+    preview = new Sampler(stage.par, () => stage.time, () => stage.frameMedia, stage.hasVideo ? stage.video : null);
+    preview.onFrame = (f) => { live.push(f); fmtClock(); };
+    preview.start();
+    stage.play();
+    $('bPlay').textContent = t('ctl.pause');
+  });
 
   $<HTMLFormElement>('bRange').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -177,9 +229,10 @@ export const initBench = (root: HTMLElement): BenchApi => {
     for (const id of ['bCopy', 'bCopyText', 'bSave', 'bSetBase']) $<HTMLButtonElement>(id).disabled = !has;
     $('bClearBase').hidden = !base;
     $('bBaseInfo').textContent = base ? (result && base.input.sha !== result.input.sha ? t('b.baseOther') : t('b.baseOn', { v: base.par, at: base.at.slice(0, 16).replace('T', ' ') })) : '';
-    if (!result) { $<HTMLTableElement>('bTable').innerHTML = ''; $('bLong').innerHTML = ''; $('bShots').replaceChildren(); return; }
-    renderTable($<HTMLTableElement>('bTable'), result, base);
-    renderLong($('bLong'), result);
+    if (!result) { $<HTMLTableElement>('bTable').innerHTML = ''; renderDetail($('bDetail'), undefined, false); $('bShots').replaceChildren(); return; }
+    const res = result;
+    renderTable($<HTMLTableElement>('bTable'), res, base, selected, (i) => { selected = i; drawResult(); });
+    renderDetail($('bDetail'), res.rows[selected], res.env.softwareGpu);
     renderShots($('bShots'), shots, result.libassSkipped);
   };
 
@@ -196,6 +249,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
     if (abort) throw new Error('already running');
     const cfg = config(c);
     if (!cfg.regions.length) throw new Error('no region');
+    stopPreview();
     abort = new AbortController();
     api.state = 'running';
     syncRun();
@@ -203,8 +257,9 @@ export const initBench = (root: HTMLElement): BenchApi => {
     const g = grabber ?? (cfg.compareFrames > 0 ? driverGrab() : null);
     const t0 = performance.now();
     try {
-      const out = await runBench(stage, inputs, cfg, { progress, signal: abort.signal, grabber: g, grabberError: g ? null : grabberError ?? 'no pixel source (open the page through tools/site-bench or allow tab sharing)' }, fmtTime);
-      result = out.result; shots = out.shots;
+      live.reset();
+      const out = await runBench(stage, inputs, cfg, { progress, live: (f) => { live.push(f); fmtClock(); }, signal: abort.signal, grabber: g, grabberError: g ? null : grabberError ?? 'no pixel source (open the page through tools/site-bench or allow tab sharing)' }, fmtTime);
+      result = out.result; shots = out.shots; selected = 0;
       api.result = result; api.state = 'done';
       $('bProg').textContent = abort.signal.aborted ? t('b.p.stopped') : t('b.p.done', { n: result.rows.length, s: Math.round((performance.now() - t0) / 1000) });
       drawResult();
@@ -250,6 +305,8 @@ export const initBench = (root: HTMLElement): BenchApi => {
     try { localStorage.setItem(BASE_KEY, JSON.stringify(v)); } catch { /* too big or private mode: kept for this visit */ }
     drawResult();
   }
+  $('bAnCopy').addEventListener('click', () => { if (analysis) void copyText(analysis.text).then(() => flash()); });
+  $('bAnSave').addEventListener('click', () => { if (analysis) download(new Blob([JSON.stringify(analysis.report, null, 1)], { type: 'application/json' }), 'par-analyze.json'); });
   $('bSetBase').addEventListener('click', () => { if (result) setBase(result); });
   $('bClearBase').addEventListener('click', () => setBase(null));
   $('bPasteBase').addEventListener('click', () => { $('bPaste').hidden = !$('bPaste').hidden; });
@@ -263,7 +320,8 @@ export const initBench = (root: HTMLElement): BenchApi => {
     $('bEnv').textContent = gpu ? `${t('b.gpu', { gpu })}${isSoftwareGpu(gpu) ? ` ${t('b.soft')}` : ''}` : '';
   };
   env();
-  onLang(() => { env(); drawFiles(); drawRegions(); drawResult(); $('bInfo').textContent = infoText(); });
+  onLang(() => { env(); drawFiles(); drawRegions(); drawResult(); $('bInfo').textContent = infoText(); $('bPlay').textContent = t(preview ? 'ctl.pause' : 'ctl.play'); });
+  addEventListener('resize', () => { if (result) renderDetail($('bDetail'), result.rows[selected], result.env.softwareGpu); });
   drawFiles(); drawRegions(); drawResult();
 
   // ---- URL: files by address and an automatic run (?bench&ass=...&run=1) ----

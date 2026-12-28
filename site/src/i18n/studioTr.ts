@@ -1,6 +1,6 @@
 /** Studio section texts. */
 export const studioTr = {
-  'nav.watch': 'İzle', 'nav.lab': 'Lab',
+  'nav.watch': 'Dene',
   'st.labFonts': 'Fontlar: rapor ve kitaplık', 'st.edit': 'Altyazıyı düzenle',
   'st.editHint': 'ASS yazın, kısa bir duraklamadan sonra oynar. Metin rafta scratch.ass olarak tutulur; yani her altyazı gibi dışa aktarılır ve boyutlanır.',
   'st.editFromSel': 'Seçili altyazıyı yükle', 'st.editNew': 'Basit bir örnekle başla',
@@ -15,8 +15,7 @@ export const studioTr = {
   'st.optReading': 'Betik okunuyor...', 'st.optRunning': 'Optimize ediliyor: %{pct}', 'st.optDone': 'Bitti. Sonuç henüz rafta değil.', 'st.optNothing': 'Bu fps ve toleransta bu betikte birleştirilecek bir şey yok.',
   'st.optResult': '{a} olay -> {b} (%{pct} az), {size0} -> {size1}, {s} sn\n{chains} seri bulundu, {merged} birleşik olay, denetimde {rej} reddedildi, çizim sırası için {ord} bırakıldı, en kötü hata izin verilen sınırın %{err} kadarı',
   'st.optAdd': 'Rafa ekle', 'st.optSave': '.ass indir', 'st.optCopy': 'Sayıları kopyala',
-  'st.title': 'Kendi dosyalarınla dene',
-  'st.view': 'Görünüm', 'st.view.watch': 'İzle', 'st.view.lab': 'Lab', 'st.ref': 'Başvuru: özellikler ve kod',
+  'st.title': 'Kendi dosyalarınla dene', 'st.ref': 'Başvuru: özellikler ve kod',
   'st.shelves': 'Medya rafı',
   'st.videos': 'Videolar',
   'st.subs': 'Altyazılar',

@@ -12,13 +12,9 @@ const KEY = { Videos: 'st.videos', Subs: 'st.subs', Fonts: 'st.fonts' } as const
 export const STUDIO_HTML = `
 <div class="st-top">
   <h2 data-i18n="st.title"></h2>
-  <div class="seg" role="group" id="stView" data-i18n-attr="aria-label:st.view">
-    <button type="button" data-view="watch" aria-pressed="true" data-i18n="st.view.watch"></button>
-    <button type="button" data-view="lab" aria-pressed="false" data-i18n="st.view.lab"></button>
-  </div>
 </div>
 <p class="lead sm" data-i18n="st.sub"></p>
-<div class="st" id="st" data-view="watch">
+<div class="st" id="st">
   <div class="st-player">
     <div class="row st-bar">
       <label class="fld inline"><span data-i18n="st.examples"></span><select id="stExamples"></select></label>
@@ -37,12 +33,11 @@ export const STUDIO_HTML = `
       ${SHELVES.map((s, i) => `<button type="button" role="tab" id="stTab${s}" data-shelf="${s}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" aria-controls="stShelf${s}" data-i18n="${KEY[s]}"></button>`).join('')}
     </div>
     ${SHELVES.map((s, i) => `<section class="st-panel st-shelf${i === 0 ? ' on' : ''}" id="stShelf${s}" role="tabpanel" aria-labelledby="stTab${s}"></section>`).join('')}
-    <section class="st-panel st-lab" id="stExport"></section>
+    <section class="st-panel" id="stExport"></section>
   </div>
   <div class="st-panels">
-    <div class="st-lab">${ADVANCED_HTML}</div>
     <div id="stFontPrompt" class="fontprompt"></div>
     <p class="hint" data-i18n="st.keys"></p>
-    <div class="st-lab">${EDITOR_HTML}${OPTIMIZE_HTML}${FONTS_HTML}${LAYOUT_HTML}${REFERENCE_HTML}</div>
+    ${ADVANCED_HTML}${EDITOR_HTML}${OPTIMIZE_HTML}${FONTS_HTML}${LAYOUT_HTML}${REFERENCE_HTML}
   </div>
 </div>`;

@@ -23,21 +23,19 @@ import { SizeClient } from './size/client';
 import { initSubShelf } from './subShelf';
 import { initTransport } from './transport';
 import { initVideoShelf } from './videoShelf';
-import { loadView, onViewRequest, saveView, type View } from '../view';
 import { presetById } from '../presets';
 
 const SUB_FILE = /\.(ass|ssa|txt|vtt|srt|ttml|dfxp|xpar|par)$/i;
 
 /**
- * The Studio: the one engine of the site, in two views. Watch is the player alone (video or test card + PAR overlay + transport + the media shelf):
- * nothing is measured or drawn besides the player, so what you see is what PAR costs on your machine. Lab adds the size / export panel, advanced
- * options, metrics, the virtual-vs-real layout panel and the reference (feature matrix, generated code). Windowed sources, canvas particle path.
+ * The Studio ("Try it"): the player (video or test card + PAR overlay + transport + the media shelf) and its tools in folds under it:
+ * export / size, expert options, subtitle editor, optimizer, font library, the virtual-vs-real layout panel and the reference.
+ * A closed fold costs nothing: the fonts report loads on first open and the layout panel reads PAR only while it is open.
  */
 export const initStudio = (root: HTMLElement): void => {
   root.innerHTML = STUDIO_HTML;
   applyI18n(root);
   const status = (msg: string): void => { $('stStatus').textContent = msg; };
-  let view: View = loadView();
   const player = new Player($('stStage'), $<HTMLCanvasElement>('stCard'), $<HTMLVideoElement>('stVid'), '');
   const fps = new VideoFpsState();
   let session: StudioSession | null = null;
@@ -95,7 +93,7 @@ export const initStudio = (root: HTMLElement): void => {
   const examples = initExamples(sizes, (files, select) => subs.add(files, select), status);
   initEditor(subs, status);
   initOptimize({ session: () => session, add: (f, s) => subs.add(f, s), videoFps: () => fps.detected ?? fps.picked, status });
-  // The fonts report and the library manager load when their fold is first opened: the watch view never pays for them.
+  // The fonts report and the library manager load when their fold is first opened: a closed fold costs nothing.
   const fontsFold = $('stFonts');
   let fontsReport: ReturnType<typeof initFontsReport> | null = null;
   fontsFold.addEventListener('toggle', () => {
@@ -117,19 +115,7 @@ export const initStudio = (root: HTMLElement): void => {
     if (c.videos.length) { selectTab('Videos'); videos.addFiles(c.videos); }
   }, SUB_FILE);
 
-  const setView = (v: View, remember = true): void => {
-    view = v;
-    root.querySelector<HTMLElement>('#st')!.dataset.view = v;
-    root.querySelectorAll<HTMLButtonElement>('#stView [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
-    if (remember) saveView(v);
-    if (v === 'lab') reference.refresh();
-  };
-  root.querySelector('#stView')!.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-view]');
-    if (b) setView(b.dataset.view as View);
-  });
-  onViewRequest((v) => setView(v));
-  setView(view, false);
+  const layoutFold = $<HTMLDetailsElement>('stLayout');
 
   const relabel = (): void => {
     [videos, subs, fonts].forEach((s) => s.render());
@@ -149,8 +135,8 @@ export const initStudio = (root: HTMLElement): void => {
         status(busy ? t('st.srcLoading') : t('st.subReady', { name: session.name, n: session.source.eventCount.toLocaleString('en-US') }));
       }
     }
-    // The watch view measures nothing: the layout panel reads PAR only in the lab view (measuring is the bench's job).
-    if (view === 'lab') layout.draw(player.par.getMetrics());
+    // Reading PAR costs a little: only while the layout fold is open (measuring is the bench's job).
+    if (layoutFold.open) layout.draw(player.par.getMetrics());
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

@@ -27,7 +27,7 @@ export const studioPanelsEn = {
   'st.fwdF': 'Forward 1 frame', 'st.fwd1': 'Forward 1 s', 'st.fwd5': 'Forward 5 s', 'st.seek': 'Timeline',
   'st.auto': 'auto',
   'st.stage': 'Subtitle player. Press Space to play or pause.',
-  'st.sub': 'Watch is the player alone: add a video, subtitles and fonts to the shelf and see how PAR does on your machine, with nothing else measured or drawn. Lab adds export, options, the subtitle editor, the optimizer, the font library and a reference. Measuring is the bench below. A 100 MB script plays smoothly because only a few seconds of it are ever in memory. Everything stays on this device.',
+  'st.sub': 'Add a video, subtitles and fonts to the shelf (or pick an example) and watch PAR draw them on your machine. Export, expert options, the subtitle editor, the optimizer, the font library, the layout check and the feature reference open under the player when you need them. A 100 MB script plays smoothly because only a few seconds of it are ever in memory. Everything stays on this device.',
   'st.export': 'Sizes and export of the selected subtitle',
   'st.s.empty': 'Select a subtitle to see its size, the XPAR and PAR sizes and its PlayRes.',
   'st.keys': 'Click the picture, then: Space or K play / pause, Left / Right or , / . one frame, Shift + arrows 1 s, J / L 5 s, [ / ] previous / next line, Home / End.',
