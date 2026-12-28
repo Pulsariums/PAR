@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-28
+
+### Changed
+- A fully transparent frame of a line (`\alpha&HFF&`, the end of a fade) is no longer planned, resolved or drawn: it changes no pixel, so it needs no sprite and no draw.
+- The look-ahead samples a line whose `\t` only moves it, blurs it or fades its four alphas together at the line's start and end and at the edges of its alpha transitions, not on every frame (the sprite can only change where an alpha reaches 0 or 255). Across seven test episodes this finds every sprite while resolving 3.3x fewer states; the draw still resolves its own key on every frame.
+- The draw-time blur clip uses the placement matrix it just set instead of reading it back, with no per-item arrays.
+- Yomi no Tsugai 15 ending on a T4 GPU (Chrome, Vulkan): 41 -> 46 fps, frames over 50 ms 222 -> 131; software raster 25 -> 30 fps. Output is pixel-identical to 0.3.10.
+
+### Fixed
+- The 0.3.10 entry's "ending 1.2 -> 53 fps" was measured at the opening (60-70 s), not the ending.
+
 ## [0.3.10] - 2026-12-28
 
 ### Changed

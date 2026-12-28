@@ -147,6 +147,8 @@ export class CanvasPath {
         this.staticItems.set(cacheKey, { generation: this.cacheGeneration, item: it });
         if (this.staticItems.size > 4096) this.staticItems.delete(this.staticItems.keys().next().value!);
       } else it = planLine(r.line, r.rel, env, animated, this.dropped);
+      // Fully transparent (`\alpha&HFF&`, a fade at its end): drawing it changes no pixel, so it needs no sprite, no slot and no draw.
+      if (!(it.alpha > 0)) continue;
       if (!open) {
         if (runs.length >= this.layer.maxRuns) { open = runs[runs.length - 1]; this.merged++; } else runs.push((open = { layer: it.layer, index: it.index, items: [] }));
       }

@@ -60,6 +60,9 @@ export class CanvasLayer {
   private readonly slots: Slots;
   private readonly paths = new Map<string, Path2D>();
   private readonly fallbackMetrics = new Map<string, { baseline: number; boxW: number }>();
+  /** The placement matrix `item` set last, and a scratch one for `clipAround`: reused, never allocated per item. */
+  private readonly m = new Float64Array(6);
+  private readonly m2 = new Float64Array(6);
   /** Items drawn and device pixels covered by the last `draw`. */
   drawn = 0;
   fillPx = 0;
@@ -259,16 +262,24 @@ export class CanvasLayer {
     // The whole placement as one matrix, the product of the steps the DOM path applies (scale, rotation about `org`, box top-left,
     // shear, sprite offset): one setTransform per item instead of up to seven calls. With \frz 0 the rotation step is the identity.
     let a = f, b = 0, c = 0, d = f, e = 0, g = 0;
-    const move = (x: number, y: number) => { e += a * x + c * y; g += b * x + d * y; };
     if (it.rot !== 0) {
-      move(it.org[0], it.org[1]);
+      const ox = it.org[0], oy = it.org[1];
+      e += a * ox + c * oy; g += b * ox + d * oy;
       const r = it.rot * DEG, cos = Math.cos(r), sin = Math.sin(r);
-      [a, b, c, d] = [a * cos + c * sin, b * cos + d * sin, c * cos - a * sin, d * cos - b * sin];
-      move(-it.org[0], -it.org[1]);
+      const a2 = a * cos + c * sin, b2 = b * cos + d * sin, c2 = c * cos - a * sin, d2 = d * cos - b * sin;
+      a = a2; b = b2; c = c2; d = d2;
+      e -= a * ox + c * oy; g -= b * ox + d * oy;
     }
-    move(it.anchor[0] - it.ax * sp.boxW * s * rxScale, it.anchor[1] - it.ay * it.size);
-    if (it.shx !== 0 || it.shy !== 0) [a, b, c, d] = [a + c * it.shy, b + d * it.shy, a * it.shx + c, b * it.shx + d];
-    move(sp.ox * s * rxScale, sp.oy * s);
+    const bx = it.anchor[0] - it.ax * sp.boxW * s * rxScale, by = it.anchor[1] - it.ay * it.size;
+    e += a * bx + c * by; g += b * bx + d * by;
+    if (it.shx !== 0 || it.shy !== 0) {
+      const a2 = a + c * it.shy, b2 = b + d * it.shy, c2 = a * it.shx + c, d2 = b * it.shx + d;
+      a = a2; b = b2; c = c2; d = d2;
+    }
+    const sx = sp.ox * s * rxScale, sy = sp.oy * s;
+    e += a * sx + c * sy; g += b * sx + d * sy;
+    const m = this.m;
+    m[0] = a; m[1] = b; m[2] = c; m[3] = d; m[4] = e; m[5] = g;
     ctx.setTransform(a, b, c, d, e, g);
     this.stateChange();
     ctx.globalAlpha = Math.min(1, Math.max(0, it.alpha));
@@ -299,7 +310,7 @@ export class CanvasLayer {
    */
   private blurred(ctx: CanvasRenderingContext2D, sp: Sprite, dw: number, dh: number, filter: string, sigmaDev: number): void {
     ctx.save();
-    this.clipAround(ctx, dw, dh, Math.ceil(3 * sigmaDev) + 2);
+    this.clipBox(ctx, this.m, dw, dh, Math.ceil(3 * sigmaDev) + 2);
     ctx.filter = filter;
     this.stateChange();
     ctx.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
@@ -311,16 +322,24 @@ export class CanvasLayer {
   /** Clips to the device-space box of the user-space rectangle (0, 0, w, h) under the current transform, widened by `pad` device px. */
   private clipAround(ctx: CanvasRenderingContext2D, w: number, h: number, pad: number): void {
     if (typeof ctx.getTransform !== 'function') return;
-    const m = ctx.getTransform();
-    const xs = [m.e, m.a * w + m.e, m.c * h + m.e, m.a * w + m.c * h + m.e];
-    const ys = [m.f, m.b * w + m.f, m.d * h + m.f, m.b * w + m.d * h + m.f];
-    const x0 = Math.floor(Math.min(...xs)) - pad, y0 = Math.floor(Math.min(...ys)) - pad;
-    const x1 = Math.ceil(Math.max(...xs)) + pad, y1 = Math.ceil(Math.max(...ys)) + pad;
+    const t = ctx.getTransform();
+    const m = this.m2;
+    m[0] = t.a; m[1] = t.b; m[2] = t.c; m[3] = t.d; m[4] = t.e; m[5] = t.f;
+    this.clipBox(ctx, m, w, h, pad);
+  }
+
+  /** `clipAround` for a matrix already known (the one `item` just set): no `getTransform` object per blurred item. */
+  private clipBox(ctx: CanvasRenderingContext2D, m: Float64Array, w: number, h: number, pad: number): void {
+    const a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5];
+    const x1 = a * w + e, x2 = c * h + e, x3 = a * w + c * h + e;
+    const y1 = b * w + f, y2 = d * h + f, y3 = b * w + d * h + f;
+    const x0 = Math.floor(Math.min(e, x1, x2, x3)) - pad, y0 = Math.floor(Math.min(f, y1, y2, y3)) - pad;
+    const xe = Math.ceil(Math.max(e, x1, x2, x3)) + pad, ye = Math.ceil(Math.max(f, y1, y2, y3)) + pad;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath();
-    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.rect(x0, y0, xe - x0, ye - y0);
     ctx.clip();
-    ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    ctx.setTransform(a, b, c, d, e, f);
     this.stateChange();
   }
 

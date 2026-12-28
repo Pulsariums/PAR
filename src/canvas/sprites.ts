@@ -7,6 +7,7 @@ import type { ClipShape } from '../render/clipCss';
 import { bakeable, bakeKey } from './bake';
 import type { Dropped } from './paint';
 import { planLine, specAt } from './plan';
+import { sparseSamples } from './sparse';
 import type { DrawItem, SpriteSpec } from './types';
 
 /** Most frames of one event that are sampled for sprites (a `\t` that lasts longer than this at 24 fps is planned up to here; the rest is built when drawn). */
@@ -85,13 +86,17 @@ export function* spriteRequestSamples(line: PreparedLine, env: LineEnv, animated
   const end = startMs + line.durationMs;
   if (range && (end <= range[0] || startMs >= range[1])) return;
   let prev: SpriteReq | null = null;
-  for (const rel of sampleTimes(line, frameMs, startMs, keyed, range)) {
-    const { key, spec } = specAt(line, rel, env, animated, dropped);
+  const all = sampleTimes(line, frameMs, startMs, keyed, range);
+  const sparse = keyed && !clipped ? sparseSamples(line, animated, all, frameMs) : null;
+  for (const rel of sparse ?? all) {
+    const { key, spec, alpha } = specAt(line, rel, env, animated, dropped);
+    // A frame whose shared alpha is 0 is never drawn (CanvasPath skips it), so it asks for no sprite.
+    if (!(alpha > 0)) continue;
     const at = startMs + rel;
     const bake = clipped ? bakeOf(line, rel, env, animated, dropped) : undefined;
-    if (prev && prev.key === key && (prev.bake?.key ?? '') === (bake?.key ?? '')) { prev.until = Math.max(prev.until, keyed ? at + frameMs : end); continue; }
+    if (prev && prev.key === key && (prev.bake?.key ?? '') === (bake?.key ?? '')) { prev.until = Math.max(prev.until, keyed && !sparse ? at + frameMs : end); continue; }
     if (prev) yield prev;
-    prev = { key, spec, ms: range ? Math.max(at, range[0]) : at, until: keyed ? at + frameMs : end, bake };
+    prev = { key, spec, ms: range ? Math.max(at, range[0]) : at, until: keyed && !sparse ? at + frameMs : end, bake };
   }
   if (prev) yield prev;
 }
