@@ -34,6 +34,23 @@ export const stateFromStyle = (style: AssStyle): TextState => ({
   a1: style.primaryAlpha, a2: style.secondaryAlpha, a3: style.outlineAlpha, a4: style.backAlpha,
 });
 
+/** A field-by-field copy with the same object shape as `stateFromStyle` (a spread or `Object.assign` into `{}` is far slower here). */
+export const copyState = (s: TextState): TextState => ({
+  style: s.style, fn: s.fn, fs: s.fs, b: s.b, i: s.i, u: s.u, s: s.s,
+  fscx: s.fscx, fscy: s.fscy, fsp: s.fsp, frx: s.frx, fry: s.fry, frz: s.frz, fax: s.fax, fay: s.fay,
+  xbord: s.xbord, ybord: s.ybord, xshad: s.xshad, yshad: s.yshad, blur: s.blur, be: s.be, pbo: s.pbo,
+  c1: s.c1, c2: s.c2, c3: s.c3, c4: s.c4, a1: s.a1, a2: s.a2, a3: s.a3, a4: s.a4,
+});
+
+/** Copies every field of `from` into `to` (both full states). */
+export const assignState = (to: TextState, from: TextState): TextState => {
+  to.style = from.style; to.fn = from.fn; to.fs = from.fs; to.b = from.b; to.i = from.i; to.u = from.u; to.s = from.s;
+  to.fscx = from.fscx; to.fscy = from.fscy; to.fsp = from.fsp; to.frx = from.frx; to.fry = from.fry; to.frz = from.frz; to.fax = from.fax; to.fay = from.fay;
+  to.xbord = from.xbord; to.ybord = from.ybord; to.xshad = from.xshad; to.yshad = from.yshad; to.blur = from.blur; to.be = from.be; to.pbo = from.pbo;
+  to.c1 = from.c1; to.c2 = from.c2; to.c3 = from.c3; to.c4 = from.c4; to.a1 = from.a1; to.a2 = from.a2; to.a3 = from.a3; to.a4 = from.a4;
+  return to;
+};
+
 type NumKey = Exclude<StateKey, 'fn' | 'i' | 'u' | 's'>;
 const COLOR_KEYS = new Set<StateKey>(['c1', 'c2', 'c3', 'c4']);
 /** Keys `\t` interpolates (libass); `fn b i u s` and `\r` inside `\t` apply unconditionally. */
@@ -42,9 +59,17 @@ const ANIMATABLE = new Set<StateKey>([
   'blur', 'be', 'c1', 'c2', 'c3', 'c4', 'a1', 'a2', 'a3', 'a4',
 ]);
 
+/** The style's own state, read-only: `targetValue` reads it for every op, and a new one per op was the top allocation of dense `\t` scripts. */
+const bases = new WeakMap<AssStyle, TextState>();
+export const styleBase = (style: AssStyle): TextState => {
+  let b = bases.get(style);
+  if (!b) bases.set(style, (b = stateFromStyle(style)));
+  return b;
+};
+
 /** Value an op sets, given the current state (handles `null` = style value and relative `\fs`). */
 export const targetValue = (st: TextState, op: SetOp): number | string | boolean => {
-  const base = stateFromStyle(st.style);
+  const base = styleBase(st.style);
   if (op.key === 'fs') {
     if (op.value === null) return base.fs;
     const v = Number(op.value);

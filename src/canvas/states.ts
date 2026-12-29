@@ -1,8 +1,10 @@
+import { lineMemo } from '../anim/lineMemo';
 import { evalStates, type PreparedLine } from '../anim/Prepared';
 import type { TextState } from '../anim/State';
 import type { AssStyle, StateOp } from '../types/script';
 
 import { ByteLru } from '../util/ByteLru';
+
 
 /**
  * Bounded cache of `evalStates` results for the canvas path.
@@ -47,14 +49,14 @@ const opSig = (o: StateOp): string => {
 };
 
 /** Line structure independent of time: duration, base style and the ordered ops of every fragment. Memoized per `PreparedLine`. */
-const sigs = new WeakMap<PreparedLine, string>();
 export const lineSig = (line: PreparedLine): string => {
-  let s = sigs.get(line);
+  const memo = lineMemo(line);
+  let s = memo.sig;
   if (s === undefined) {
     const base = idOf(line.style);
     const ops = line.event.fragments.map((f) => f.ops.map(opSig).join(',')).join(';');
     s = `${line.durationMs}|${base}|${ops}`;
-    sigs.set(line, s);
+    memo.sig = s;
   }
   return s;
 };
@@ -83,14 +85,14 @@ const keyOf = (sid: number, sig: number, timed: boolean, t: number): number | st
  */
 let sigNumbers = new Map<string, number>();
 let generation = 0;
-const sigIds = new WeakMap<PreparedLine, { gen: number; id: number }>();
 const sigId = (line: PreparedLine): number => {
-  const hit = sigIds.get(line);
+  const memo = lineMemo(line);
+  const hit = memo.sigId;
   if (hit && hit.gen === generation) return hit.id;
   const sig = lineSig(line);
   let id = sigNumbers.get(sig);
   if (id === undefined) sigNumbers.set(sig, (id = sigNumbers.size));
-  sigIds.set(line, { gen: generation, id });
+  memo.sigId = { gen: generation, id };
   return id;
 };
 

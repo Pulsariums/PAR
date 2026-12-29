@@ -80,6 +80,8 @@ export interface DrawItem {
   clip: ClipShape[];
   /** Position, size and clip stay as they are for the event's life and it lasts a while: worth baking a vector clip into the sprite. */
   still: boolean;
+  /** Memo of `bakeKey` for this item and clip. */
+  bake?: { clip: ClipShape; key: string };
 }
 
 /** Counters of the canvas path itself. */

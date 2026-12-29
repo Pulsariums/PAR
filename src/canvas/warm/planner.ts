@@ -9,6 +9,7 @@ import type { DrawItem, SpriteSpec } from '../types';
 import { Ahead } from './ahead';
 import { Expander, EXPAND_MS, MAX_SLICE_REQUESTS, PLAN_SHARE, type Lines } from './expand';
 import { Frontier } from './frontier';
+import { IDLE_SLICE_MS } from './budget';
 import { MinHeap } from './heap';
 
 export type { Lines } from './expand';
@@ -136,12 +137,15 @@ export class WarmPlanner {
     // measured need of ~8k, while raw build throughput sat 23 % idle): it gets a time budget of its own, at least `EXPAND_MS` wall
     // ms or `PLAN_SHARE` of the slice when the slice is bigger. Building then still gets the full `budgetMs` (below): a slice of
     // enumeration must never eat the frame's own construction window — urgent and imminent sprites are the reason the slice exists.
-    const planLeft = (): number => Math.max(EXPAND_MS, budgetMs * PLAN_SHARE) - (performance.now() - t0);
+    // The slice is the frame's spare time: expansion takes its share and building the rest, never more than the slice in all. A
+    // floor of `EXPAND_MS` (16 ms) per step put 16-38 ms of planning between frames on every frame of a dense scene, whatever the
+    // frame had left (frames of 34-145 ms on an RTX 4060); only an idle slice (nothing playing) still gets that floor.
+    const planBudget = budgetMs >= IDLE_SLICE_MS ? Math.max(EXPAND_MS, budgetMs * PLAN_SHARE) : budgetMs * PLAN_SHARE;
+    const planLeft = (): number => planBudget - (performance.now() - t0);
     this.drainOverflow(t);
     const r = this.expander.run(this.path, t, env, frameMs, lines, t + Math.min(HORIZON_MS, rangeMs), room, planLeft, (q) => this.want(q, t));
     this.blocked = r.blocked;
-    const tb = performance.now();
-    const left = (): number => budgetMs - (performance.now() - tb);
+    const left = (): number => budgetMs - (performance.now() - t0);
     const out = this.build(t, left, builder, exempt);
     const baking = this.bake(left);
     return { built: out.built, more: out.more || r.more || baking, waiting: out.waiting };

@@ -1,6 +1,5 @@
 import type { DrawCmd, DrawCommand } from '../types/script';
 
-const TOKEN_RE = /[a-z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
 const CMDS = new Set<string>(['m', 'n', 'l', 'b', 's', 'p', 'c']);
 
 /** Safety cap: points beyond this are dropped (a drawing is parsed lazily, so a huge one costs no more than this). */
@@ -13,6 +12,58 @@ const coord = (token: string): number => {
   return Number.isNaN(v) ? 0 : Math.max(-MAX_DRAWING_COORD, Math.min(MAX_DRAWING_COORD, v));
 };
 
+const isLetter = (c: number): boolean => (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+const isDigit = (c: number): boolean => c >= 48 && c <= 57;
+
+/**
+ * One scan over the text: the same tokens as `/[a-z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi` (a letter, or a number with an
+ * optional sign, fraction and exponent; anything else is skipped), without a match array and a string per token. The frame-by-frame
+ * clips of a typeset opening start about a thousand drawings a frame.
+ */
+class Scanner {
+  i = 0;
+  /** Lower-cased letter of the current token, or 0 for a number. */
+  letter = 0;
+  value = 0;
+  constructor(private readonly text: string) {}
+  /** Advances to the next token; false at the end. */
+  next(): boolean {
+    const s = this.text, n = s.length;
+    for (let i = this.i; i < n; i++) {
+      const c = s.charCodeAt(i);
+      if (isLetter(c)) { this.letter = c | 32; this.i = i + 1; return true; }
+      const end = numberEnd(s, i, n);
+      if (end > i) { this.letter = 0; this.value = coord(s.slice(i, end)); this.i = end; return true; }
+    }
+    this.i = n;
+    return false;
+  }
+}
+
+/** End of the number token starting at `i`, or `i` when none starts there. */
+const numberEnd = (s: string, i: number, n: number): number => {
+  let j = i;
+  const c = s.charCodeAt(j);
+  if (c === 43 || c === 45) j++;
+  const d0 = j;
+  while (j < n && isDigit(s.charCodeAt(j))) j++;
+  let ok = j > d0;
+  if (j < n && s.charCodeAt(j) === 46) {
+    let k = j + 1;
+    while (k < n && isDigit(s.charCodeAt(k))) k++;
+    if (ok || k > j + 1) { ok = true; j = k; }
+  }
+  if (!ok) return i;
+  if (j < n && (s.charCodeAt(j) | 32) === 101) {
+    let k = j + 1;
+    if (k < n && (s.charCodeAt(k) === 43 || s.charCodeAt(k) === 45)) k++;
+    const e0 = k;
+    while (k < n && isDigit(s.charCodeAt(k))) k++;
+    if (k > e0) j = k;
+  }
+  return j;
+};
+
 /**
  * ASS drawing text => command list. Accepts compact forms (`m0 0l10 10`) and implicit
  * command repetition (`l 1 1 2 2`). Incomplete trailing groups are dropped and unknown
@@ -20,24 +71,22 @@ const coord = (token: string): number => {
  */
 export const parseDrawing = (text: string): DrawCommand[] => {
   const out: DrawCommand[] = [];
-  const re = new RegExp(TOKEN_RE.source, 'gi');
-  const next = (): string | null => re.exec(text)?.[0] ?? null;
-  const isCmd = (t: string): boolean => /^[a-z]/i.test(t);
+  const sc = new Scanner(text);
   let points = 0;
-  let tok = next();
-  while (tok !== null && points < MAX_DRAWING_POINTS) {
-    const t = tok.toLowerCase();
-    tok = next();
-    if (!CMDS.has(t)) continue;
-    const cmd = t as DrawCmd;
+  let has = sc.next();
+  while (has && points < MAX_DRAWING_POINTS) {
+    const t = sc.letter;
+    has = sc.next();
+    if (t === 0 || !CMDS.has(String.fromCharCode(t))) continue;
+    const cmd = String.fromCharCode(t) as DrawCmd;
     if (cmd === 'c') {
       out.push({ cmd, pts: [] });
       continue;
     }
     const nums: number[] = [];
-    while (tok !== null && !isCmd(tok) && nums.length < 2 * (MAX_DRAWING_POINTS - points)) {
-      nums.push(coord(tok));
-      tok = next();
+    while (has && sc.letter === 0 && nums.length < 2 * (MAX_DRAWING_POINTS - points)) {
+      nums.push(sc.value);
+      has = sc.next();
     }
     const pairs: Array<[number, number]> = [];
     for (let k = 0; k + 1 < nums.length; k += 2) pairs.push([nums[k], nums[k + 1]]);

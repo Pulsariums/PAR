@@ -1,3 +1,4 @@
+import { lineMemo } from '../anim/lineMemo';
 import type { PreparedLine } from '../anim/Prepared';
 import type { LineEnv } from '../render/LineView';
 import type { Overlay } from '../render/Overlay';
@@ -47,7 +48,6 @@ export class CanvasPath {
   private readonly layer: CanvasLayer;
   private marker: CanvasEventMarker | null = null;
   readonly cache: SpriteCache<Sprite>;
-  private readonly info = new WeakMap<PreparedLine, Complexity>();
   private modes = new Map<string, 'dom' | 'canvas'>();
   private readonly staticItems = new Map<string, { generation: number; item: DrawItem }>();
   private cacheGeneration = 0;
@@ -93,8 +93,11 @@ export class CanvasPath {
   get enabled(): boolean { return this.mode() !== 'dom' && canvasSupported(); }
 
   complexity(line: PreparedLine): Complexity {
-    let c = this.info.get(line);
-    if (!c) this.info.set(line, (c = analyzeLine(line)));
+    const memo = lineMemo(line);
+    const had = memo.complexity;
+    if (had && had.owner === this) return had.value as Complexity;
+    const c = analyzeLine(line);
+    memo.complexity = { owner: this, value: c };
     return c;
   }
 

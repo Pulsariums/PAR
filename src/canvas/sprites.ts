@@ -6,7 +6,7 @@ import type { ClipShape } from '../render/clipCss';
 
 import { bakeable, bakeKey } from './bake';
 import type { Dropped } from './paint';
-import { planLine, specAt } from './plan';
+import { isStill, planLine, specAt } from './plan';
 import { sparseSamples } from './sparse';
 import type { DrawItem, SpriteSpec } from './types';
 
@@ -82,7 +82,8 @@ export const spriteRequests = (line: PreparedLine, env: LineEnv, animated: Reado
  */
 export function* spriteRequestSamples(line: PreparedLine, env: LineEnv, animated: ReadonlySet<string>, frameMs: number, startMs: number, dropped: Dropped = { blur: 0 }, withBake = false, range?: readonly [number, number]): Generator<SpriteReq> {
   const keyed = keyAnimated(animated);
-  const clipped = withBake && !!(line.event.lineTags.clip || line.event.lineTags.vclip);
+  // Clip bakes are for still lines only (`bakeable`); any other clipped line samples like an unclipped one.
+  const clipped = withBake && !!(line.event.lineTags.clip || line.event.lineTags.vclip) && isStill(line, animated);
   const end = startMs + line.durationMs;
   if (range && (end <= range[0] || startMs >= range[1])) return;
   let prev: SpriteReq | null = null;
@@ -102,6 +103,9 @@ export function* spriteRequestSamples(line: PreparedLine, env: LineEnv, animated
 }
 
 const bakeOf = (line: PreparedLine, rel: number, env: LineEnv, animated: ReadonlySet<string>, dropped: Dropped): SpriteReq['bake'] => {
+  // Only a still line is ever baked (`bakeable`): the frame-by-frame clips of a typeset opening are not, and planning each of their
+  // samples in full only to find that out was a third of the look-ahead's time there.
+  if (!isStill(line, animated)) return undefined;
   const item = planLine(line, rel, env, animated, dropped);
   const clip = bakeable(item);
   return clip ? { key: bakeKey(item, clip), item, clip } : undefined;

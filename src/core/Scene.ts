@@ -1,3 +1,4 @@
+import { lineMemo } from '../anim/lineMemo';
 import { evalStates, prepareLine, type PreparedLine } from '../anim/Prepared';
 import { collisionShift, type Placed } from '../layout/Collision';
 import { inflate, stackDirection } from '../layout/Stacking';
@@ -26,7 +27,6 @@ interface StripClip {
   isVertical: boolean;
 }
 
-const stripClipCache = new WeakMap<PreparedLine, StripClip | null>();
 
 function extractRectFromDrawing(cmds: DrawCommand[]): [number, number, number, number] | null {
   const r = rectOfDrawing(cmds);
@@ -95,16 +95,16 @@ function extractStripClip(line: PreparedLine): StripClip | null {
 }
 
 function getStripClip(line: PreparedLine): StripClip | null {
-  if (stripClipCache.has(line)) return stripClipCache.get(line)!;
+  const memo = lineMemo(line);
+  if (memo.strip !== undefined) return memo.strip as StripClip | null;
   const clip = extractStripClip(line);
-  stripClipCache.set(line, clip);
+  memo.strip = clip;
   return clip;
 }
 
-const visualKeyCache = new WeakMap<PreparedLine, string>();
 
 function getVisualKey(line: PreparedLine, styles: Map<string, AssStyle>): string {
-  let key = visualKeyCache.get(line);
+  let key = lineMemo(line).visualKey;
   if (key !== undefined) return key;
 
   const lt = line.event.lineTags;
@@ -134,7 +134,7 @@ function getVisualKey(line: PreparedLine, styles: Map<string, AssStyle>): string
   }
 
   key = `${line.event.layer}|${line.style.name}|${line.an}|${p}|${org}|${move}|${fad}|${fade}|${timing}|${fragsStr}|${statesStr}`;
-  visualKeyCache.set(line, key);
+  lineMemo(line).visualKey = key;
   return key;
 }
 

@@ -44,6 +44,14 @@ export const bakeable = (it: DrawItem): ClipShape | null => {
 
 /** Cache key of the baked sprite: sprite, placement and clip. */
 export const bakeKey = (it: DrawItem, c: ClipShape): string => {
+  // A still line's item is kept from frame to frame (`CanvasPath.staticItems`): its key is made once, not hashed anew every frame.
+  if (it.bake?.clip === c) return it.bake.key;
+  const k = keyOfBake(it, c);
+  it.bake = { clip: c, key: k };
+  return k;
+};
+
+const keyOfBake = (it: DrawItem, c: ClipShape): string => {
   const s = it.size / it.spec.size;
   return `${it.key}@${Math.round(it.anchor[0] * 100)},${Math.round(it.anchor[1] * 100)},${Math.round(s * 1000)},${it.ax},${it.ay}#${idOf(c)}`;
 };

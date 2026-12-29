@@ -23,7 +23,9 @@ interface Store {
 }
 
 /** Last class asked for, per line id. */
-const seen = new Map<string, string>();
+const seen = new Map<string, number>();
+/** Baked classes (`class * 4096 + stretch class + 2048`) per sprite key. */
+const baked = new Map<string, Set<number>>();
 
 const isSprite = (s: unknown): s is Sprite => !!s && typeof s === 'object' && 'canvas' in s && 'boxW' in s;
 
@@ -56,18 +58,34 @@ export const bakedBlur = (it: DrawItem, sp: unknown, store: Store, canBake: () =
   const rc = Math.round(Math.log(r) / RX_STEP), rq = Math.exp(rc * RX_STEP);
   const n = blurClass(it.blur);
   const keyOf = (c: number): string => `V${c}|${rc}|${it.key}`;
+  // The classes baked for this sprite and stretch: the neighbour search asks this set, not the sprite cache with four more long keys.
+  let have = baked.get(it.key);
+  const id = (c: number): number => c * 4096 + rc + 2048;
+  const peek = (c: number): Sprite | null | undefined => {
+    if (!have?.has(id(c))) return undefined;
+    const w = store.peek(keyOf(c));
+    if (w === undefined) have.delete(id(c));
+    return w;
+  };
   let k = keyOf(n);
-  let v = store.peek(k);
+  let v = peek(n);
   // Bake a class only once a line has asked for it two frames in a row: a class that changes every frame (a fast \\fscx or
   // \\blur sweep) would cost a bake per frame, more than the draw-time blur it replaces.
-  const again = seen.get(it.id) === k;
-  seen.set(it.id, k);
+  const again = seen.get(it.id) === n * 4096 + rc;
+  seen.set(it.id, n * 4096 + rc);
   if (seen.size > 16384) seen.clear();
-  if (v === undefined && again && canBake()) v = store.getOrBuild(k, () => bake(sp, classSigma(n) * it.spec.scale, rq));
-  for (let d = 1; !v && d <= NEAR; d++) for (const c of [n - d, n + d]) {
-    if (v || c < 0) continue;
-    const w = store.peek(keyOf(c));
-    if (w) { v = w; k = keyOf(c); }
+  if (v === undefined && again && canBake()) {
+    v = store.getOrBuild(k, () => bake(sp, classSigma(n) * it.spec.scale, rq));
+    if (baked.size > 65536) baked.clear();
+    if (!have) baked.set(it.key, (have = new Set()));
+    have.add(id(n));
+  }
+  for (let d = 1; !v && have && d <= NEAR; d++) {
+    for (let c = n - d; c <= n + d && !v; c += 2 * d) {
+      if (c < 0) continue;
+      const w = peek(c);
+      if (w) { v = w; k = keyOf(c); }
+    }
   }
   return v ? { item: { ...it, blur: undefined, key: k, rx: it.spec.rx * (r / rq) }, sprite: v } : null;
 };

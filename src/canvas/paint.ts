@@ -40,7 +40,11 @@ const fallbackFace = (text: string, env: StyleEnv, st: TextState): Face | null =
 /** Counts of details this resolution left out (`CanvasStats.detailDropped`). */
 export interface Dropped { blur: number }
 
-interface Used { bgr: number; a: number; key: string }
+interface Used { bgr: number; a: number; key: 'c1' | 'c3' | 'c4' }
+
+/** Alpha fields a spec's colours were made from (`specReuse` compares only these). */
+export type AlphaKey = 'a1' | 'a3' | 'a4';
+const ALPHA_OF = { c1: 'a1', c3: 'a3', c4: 'a4' } as const;
 
 /**
  * Sprite spec (and the shared opacity) of one text state: what the DOM path expresses as plates / text-shadow / filter.
@@ -53,7 +57,7 @@ interface Used { bgr: number; a: number; key: string }
 export const buildSpec = (
   text: string, plated: boolean, st: TextState, env: StyleEnv & { devScale?: number }, kerning: boolean,
   animated: ReadonlySet<string>, dropped: Dropped, blurMax = 0,
-): { spec: SpriteSpec; alpha: number; sigma: number } => {
+): { spec: SpriteSpec; alpha: number; sigma: number; alphaKeys: AlphaKey[] } => {
   const f = env.devScale ?? 1;
   const font = fallbackFace(text, env, st) ?? env.fonts.resolve(st.fn, st.b, st.i);
   const l = layering(st, env, false);
@@ -81,7 +85,8 @@ export const buildSpec = (
     plan.push({ u: c1, plate: { ...base, strokeW: l.border * 2, blur: sigma }, fill: true, stroke: l.border > 0, shadow, sc: c3 });
   }
   // One shared alpha is applied when drawing (cheap fades, shared bitmaps); different alphas are baked into the colours.
-  const alphas = plan.flatMap((p) => [p.u.a, ...(p.shadow ? [p.shadow.a] : []), ...(p.sc && p.stroke ? [p.sc.a] : [])]);
+  const usedAlpha = plan.flatMap((p) => [p.u, ...(p.shadow ? [p.shadow] : []), ...(p.sc && p.stroke ? [p.sc] : [])]);
+  const alphas = usedAlpha.map((u) => u.a);
   const shared = alphas.every((a) => a === alphas[0]);
   const col = (u: Used): string => colourCss(u.bgr, animated.has(u.key), shared ? null : u.a);
   const plates: PlateSpec[] = plan.map((p) => ({
@@ -100,5 +105,5 @@ export const buildSpec = (
     spec.animBlur = true;
     spec.pad = 3 * blurSigma(Math.max(blurMax, st.blur), env.blurScale ?? 1);
   }
-  return { spec, alpha: shared ? 1 - alphas[0] / 255 : 1, sigma: anim ? live : 0 };
+  return { spec, alpha: shared ? 1 - alphas[0] / 255 : 1, sigma: anim ? live : 0, alphaKeys: usedAlpha.map((u) => ALPHA_OF[u.key]) };
 };

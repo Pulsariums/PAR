@@ -4,7 +4,8 @@ import type { AssEvent, AssStyle, ScriptInfo, Transition } from '../types/script
 
 import { createMoveParams, createPosParams } from './LineAnim';
 import { isPlated } from './plated';
-import { foldOps, stateFromStyle, type TextState } from './State';
+import type { LineMemo } from './lineMemo';
+import { assignState, foldOps, stateFromStyle, styleBase, type FoldEnv, type TextState } from './State';
 
 /** An event with everything that does not depend on time or screen size resolved once. */
 export interface PreparedLine {
@@ -34,6 +35,8 @@ export interface PreparedLine {
   fullRect: [number, number, number, number];
   /** Cached 6 Float32 values [x1, y1, x2, y2, t1, t2] for numeric interpolation (or null when not positioned). */
   moveParams?: Float32Array | null;
+  /** Renderer memo slots (see `lineMemo.ts`). */
+  memo?: LineMemo;
 }
 
 export const prepareLine = (ev: AssEvent, styles: Map<string, AssStyle>, info: ScriptInfo): PreparedLine => {
@@ -84,6 +87,32 @@ export const prepareLine = (ev: AssEvent, styles: Map<string, AssStyle>, info: S
   };
 };
 
+/** The fold environment of `firstStateInto`, reused: a new one per call was an allocation per animated line per frame. */
+let intoLine: PreparedLine | null = null;
+let intoStyles: Map<string, AssStyle> | null = null;
+const intoEnv: FoldEnv = {
+  t: 0,
+  durationMs: 0,
+  resetStyle: (name) => (name === null ? intoLine!.style : intoStyles!.get(name) ?? intoLine!.style),
+};
+
+/**
+ * The state of the first fragment at `t` (what `evalStates(line, t, styles)[0]` is), written into `out` without allocating. The
+ * canvas reads one fragment per line and only until its next call: the about 1000 animated lines of a Yomi no Tsugai 15 opening frame
+ * made a new state each, which lived just long enough to make V8 allocate every later one directly in the old generation.
+ */
+export const firstStateInto = (line: PreparedLine, t: number, styles: Map<string, AssStyle>, out: TextState): TextState => {
+  assignState(out, styleBase(line.style));
+  intoLine = line;
+  intoStyles = styles;
+  intoEnv.t = t;
+  intoEnv.durationMs = line.durationMs;
+  const frag = line.event.fragments[0];
+  const r = frag ? foldOps(out, frag.ops, intoEnv) : out;
+  if (r !== out) assignState(out, r);
+  return out;
+};
+
 /**
  * Text state of every fragment at `t` ms since line start: the ordered ops of fragments
  * 0..N folded over the line style (libass evaluates tags sequentially, so order matters).
@@ -97,9 +126,11 @@ export const evalStates = (line: PreparedLine, t: number, styles: Map<string, As
   };
   const out: TextState[] = [];
   let st = stateFromStyle(line.style);
-  for (const frag of line.event.fragments) {
-    st = foldOps(st, frag.ops, env);
-    out.push({ ...st });
+  const frags = line.event.fragments;
+  for (let i = 0; i < frags.length; i++) {
+    st = foldOps(st, frags[i].ops, env);
+    // The last fragment's state is never folded again: it is kept as it is instead of copied.
+    out.push(i === frags.length - 1 ? st : { ...st });
   }
   return out;
 };

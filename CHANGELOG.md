@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-29
+
+### Changed
+- Fewer frames over 33 ms on Yomi no Tsugai 15, RTX 4060 laptop (D3D11, plugged in, one run each against 0.3.13 with a Chrome trace): opening 20-110 s 68 -> 29 frames, longest 344 -> 212 ms, full collections 8 (404 ms) -> 7 (258 ms); ending 1330-1391 s 25 -> 18 frames, longest 165 -> 148 ms, no full collection left in a long frame. Mean difference from libass unchanged (ending 2.789, opening 1.815).
+- Garbage collection. The canvas path no longer allocates a text state or a sprite spec per animated line per frame: the first fragment's state is evaluated into one reused object (`firstStateInto`), `targetValue` reads a cached base state per style instead of building one per op, and each animated line keeps its last spec while the frame's state would build the same one (animated colours compare by their 5-bit class, non-shared alphas by sixteenths, a shared alpha is the draw-time opacity). V8 had tenured those allocation sites, so every per-frame state and spec was allocated in the old generation and died there. Software raster, opening 90 s: promoted 356 -> 210 MB, longest frame 480 -> 89 ms; ending 61 s: promoted 374 -> 147 MB, full collection pauses 69-149 -> 12-24 ms.
+- Per-line memos of the renderers (op signature, spec reuse, invariant plan, blur envelope, complexity, strip clip, visual key) are properties of the line instead of eight module WeakMaps, whose ephemeron marking took 20-30 ms of a full collection.
+- The look-ahead slice is bounded by the frame's room while the playhead moves (it had a 16 ms floor per step: scene entries spent 90-145 ms in it), and it plans clip bakes only for lines that can be baked (still lines), so other clipped lines sample like unclipped ones.
+- Baked blur variants are found through a set of the classes baked per sprite instead of up to five long-key lookups per item (sprite cache lookups 2.5 -> 0.4 s of a 61 s ending), and a still item keeps its clip-bake key.
+- The drawing parser scans characters instead of running a regex per token (same commands on 40 000 random inputs).
+
 ## [0.3.13] - 2026-12-29
 
 ### Changed

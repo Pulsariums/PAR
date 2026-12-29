@@ -46,6 +46,9 @@ export class Lookahead {
   private paintTask: number | null = null;
   private gen = 0;
   private lastDrawAt = 0;
+  /** Last time the playhead moved (any render, canvas line on screen or not), and the time it moved to. */
+  private lastMoveAt = 0;
+  private movedT = NaN;
   private lastRenderAt = 0;
   private lastT = 0;
   private lastEnv: LineEnv | null = null;
@@ -89,6 +92,7 @@ export class Lookahead {
   note(t: number, env: LineEnv, spentMs: number | null): void {
     if (!this.path.enabled) return;
     const now = performance.now();
+    if (t !== this.movedT) { this.movedT = t; this.lastMoveAt = now; }
     if (spentMs === null && this.quiet++ % QUIET_EVERY !== 0) return;
     this.begin(t, env);
     if (spentMs !== null) { this.budget.noteFrame(spentMs, this.lastRenderAt ? now - this.lastRenderAt : null); this.lastDrawAt = now; this.lastRenderAt = now; }
@@ -123,7 +127,7 @@ export class Lookahead {
     if (this.mainBuilt > 0) this.budget.noteBuilds(this.mainBuilt, performance.now() - t0, this.mainEst);
     this.measure();
     this.stuck = this.planner.queued > 0 && !w.more && !w.waiting && this.planner.inFlight === 0 && w.built === 0;
-    const playing = performance.now() - this.lastDrawAt < IDLE_AFTER_MS;
+    const playing = this.playing();
     if (w.more) this.arm(!playing);
     return w;
   }
@@ -243,12 +247,22 @@ export class Lookahead {
     ch.port2.postMessage(0);
   }
 
+  /**
+   * Frames are being shown: a canvas line was drawn, or the playhead moved, within `IDLE_AFTER_MS`. A playing video between two
+   * scenes draws no canvas line, and taking that for idle gave the look-ahead 12-16 ms slices on every frame right where the next
+   * scene starts (frames of 34-145 ms at the start of the Yomi no Tsugai 15 opening and ending on an RTX 4060).
+   */
+  private playing(): boolean {
+    const now = performance.now();
+    return now - this.lastDrawAt < IDLE_AFTER_MS || now - this.lastMoveAt < IDLE_AFTER_MS;
+  }
+
   /** One bounded slice between frames, reduced further when recent frames are under load; a second slice is chained while the frame's own room lasts. */
   private pump(): void {
     this.armed = false;
     // A hidden tab draws nothing and the playhead does not move: the plan has what it needs, no more CPU for it.
     if (!this.lastEnv || !this.path.enabled || (typeof document !== 'undefined' && document.hidden)) return;
-    const playing = performance.now() - this.lastDrawAt < IDLE_AFTER_MS;
+    const playing = this.playing();
     const slice = this.budget.slice(playing, playing ? this.path.load : null);
     // An unserved missing-frame report gets an urgent slice: the load throttle exists to keep spare time off a frame that is already
     // late — but the sprites a frame lacked ARE its work, and a short-lived line missed for caution is a line never seen. The urgent
