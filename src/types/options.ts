@@ -222,6 +222,8 @@ export interface RenderMetrics {
   stallMs: number;
   /** Time the last frame spent drawing its sprites (ms). */
   compositeMs: number;
+  /** Sprites the last frame drew through the GPU (WebGL2) batch; 0 when the 2D canvas drew everything. */
+  gpuDrawn: number;
   /** Blurs drawn sharp because the sigma is below ~0.35 device px (imperceptible, by rule; nothing else is ever left out for time). */
   detailDropped: number;
   skipped: number;

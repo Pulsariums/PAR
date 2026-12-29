@@ -9,6 +9,7 @@ import { ShedController } from './shed';
 import { analyzeLine, chooseMode, type Complexity } from './eligibility';
 import type { Dropped } from './paint';
 import { planLine } from './plan';
+import { bakedBlur } from './blurVariant';
 import { canvasSupported, type Sprite } from './raster';
 import { SpriteCache } from './SpriteCache';
 import { resetStates } from './states';
@@ -21,6 +22,8 @@ export type Policy = 'hold' | 'partial';
 
 /** Same-frame fallback (playing, `partial`): wall ms the frame may spend building missing sprites on the page thread. */
 const SYNC_BUILD_MS = 12;
+/** Page-thread time a frame may spend baking blur classes it lacks (see `blurVariant`); past it the draw-time blur stays. */
+const BAKE_MS = 4;
 /** ... and how many sprites it may build while it is at it (the cost model gates each one; this bounds a pathological burst). */
 const SYNC_MAX_BUILDS = 32;
 /** A sprite the cost model puts above this (ms) is never built on the draw frame: the look-ahead and the hold path own the big ones. */
@@ -198,7 +201,11 @@ export class CanvasPath {
     const deadline = syncBuild ? performance.now() + SYNC_BUILD_MS : 0;
     let built = 0;
     const missing: DrawItem[] = [];
-    const resolved = runs.map((run) => run.items.map((it): Sprite | Baked | null => {
+    // Without a GPU batch, draw-time blurs are baked once per sigma class (see `blurVariant`), a few milliseconds of baking per frame.
+    const baked = (globalThis as { __PAR_BAKEBLUR?: boolean }).__PAR_BAKEBLUR !== false && !this.layer?.gpu;
+    const bakeUntil = performance.now() + BAKE_MS;
+    const canBake = (): boolean => performance.now() < bakeUntil;
+    const resolved = runs.map((run) => run.items.map((it, k): Sprite | Baked | null => {
       if (it.alpha < 0.004) {
         this.mark(it, 'skipped');
         return null;
@@ -214,6 +221,10 @@ export class CanvasPath {
         this.skipped++;
         this.mark(it, 'skipped');
         return null;
+      }
+      if (baked && it.blur) {
+        const v = bakedBlur(it, sp, this.cache as never, canBake);
+        if (v) { run.items[k] = v.item; return v.sprite; }
       }
       const c = bakeable(it);
       return (c && (this.cache.peek(bakeKey(it, c)) as Baked | null | undefined)) || sp;
@@ -249,6 +260,7 @@ export class CanvasPath {
       sprites: this.cache.size, spriteBytes: this.cache.bytes, spriteHits: this.cache.hits, spriteMisses: this.cache.misses, prewarmed: this.cache.prewarmed,
       evictions: this.cache.evictions, detailDropped: this.dropped.blur, skipped: this.skipped, runs: this.runs, runsMerged: this.merged, drawn: this.layer.drawn, shed: this.layer.shed, shedBudgetMpx: this.shedding.budget < Infinity ? Math.round(this.shedding.budget / 1e4) / 100 : 0, fillMpx: Math.round(this.layer.fillPx / 1e4) / 100,
       missing: this.missing, missedTotal: this.missedTotal, held: this.held, compositeMs: Math.round(this.layer.compositeMs * 100) / 100,
+      gpuDrawn: this.layer.gpuDrawn,
     };
   }
 

@@ -110,6 +110,8 @@ export interface PathStats {
   held: number;
   /** Time the last frame spent drawing its finished sprites (ms). */
   compositeMs: number;
+  /** Sprites the last frame drew through the GPU batch (0: the 2D path drew everything). */
+  gpuDrawn: number;
 }
 
 /** Opt-in counters for one canvas composition. These are absent from normal playback metrics. */

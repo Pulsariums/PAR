@@ -26,6 +26,12 @@ export type Resolved = Array<Array<Sprite | Baked | null>>;
 const DEG = Math.PI / 180;
 const isBaked = (sp: Sprite | Baked): sp is Baked => 'x' in sp;
 const MAX_PATHS = 1024;
+/**
+ * Page-thread time one frame may spend drawing items whose sprites are not built yet (text drawn directly, blur filters included).
+ * A seek into a dense ending lacks a few hundred sprites at once and drew them all in one frame (220-690 ms); past this budget the
+ * rest wait for their sprites, which the builders deliver within the next frames.
+ */
+const FALLBACK_MS = 6;
 const NO_SHED = new Set<DrawItem>();
 
 const sameNum = (a: number, b: number): boolean => a === b; // NaN never equals: an unset value forces a repaint, never a wrong skip
@@ -71,6 +77,8 @@ export class CanvasLayer {
   /** Items drawn and device pixels covered by the last `draw`. */
   drawn = 0;
   fillPx = 0;
+  /** Items of the last `draw` left for their sprites once the fallback budget was spent (`FALLBACK_MS`). */
+  waited = 0;
   /** Items of the last frame that were left out to meet the pixel budget (see `shed.ts`), and the ids of the ones left out last frame. */
   shed = 0;
   /** Last frame: time to draw the finished sprites (shedding only acts on this). */
@@ -112,6 +120,12 @@ export class CanvasLayer {
 
   get stagePx(): number { return this.slots.stagePx; }
 
+  /** A GPU batch composes this layer (draw-time blur is cheap there). */
+  get gpu(): boolean { return this.gl !== null && !this.gl.lost; }
+
+  /** Sprites the last frame drew through the GPU batch. */
+  get gpuDrawn(): number { return this.gl?.drawn ?? 0; }
+
   resize(layout: Size, f: number): void {
     // A stage resize clears and re-fits every backing store: the pixels of the last composed frame are gone, so it is no longer a match.
     if (this.slots.needsResize(layout, f)) this.prevFrame = null;
@@ -140,12 +154,14 @@ export class CanvasLayer {
     if (this.prevFrame && !this.profile && !this.onMarker && !this.slots.lost() && this.sameFrame(this.prevFrame, runs, resolved, budget)) return;
     this.resetOperationCounts();
     this.drawn = 0;
+    this.waited = 0;
     this.fillPx = 0;
     const t0 = performance.now();
     const left = this.leave(runs, resolved, budget);
     if (this.gl?.lost) this.gl = null;
     this.gl?.begin(this.slots.width, this.slots.height);
     let unavailable = false;
+    const fallbackUntil = t0 + FALLBACK_MS;
     runs.forEach((run, i) => {
       const ctx = this.slots.open(i, run.layer, run.index);
       if (!ctx) {
@@ -159,8 +175,13 @@ export class CanvasLayer {
       run.items.forEach((it, k) => {
         const sp = resolved[i][k];
         if (!sp) {
+          const started = performance.now();
+          if (started > fallbackUntil) {
+            this.waited++;
+            if (this.onMarker) this.onMarker(it, 'missing', started, started);
+            return;
+          }
           this.drawn++;
-          const started = this.onMarker ? performance.now() : 0;
           this.gl?.flush(ctx);
           this.fallbackItem(ctx, it);
           if (this.onMarker) this.onMarker(it, 'rendered', started, performance.now());
