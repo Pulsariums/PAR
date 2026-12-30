@@ -30,7 +30,8 @@ jobs:
   gpu-path:
     # Plays a fixture with the WebGL2 batch on in Chromium and Firefox: every line must be drawn by the batch (no DOM, no 2D).
     needs: verify
-    runs-on: ubuntu-latest
+    # Playwright's browsers are built for Ubuntu 24.04 (ubuntu-latest moved to 26.04, which it does not support yet).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +44,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:lib
-      - run: npm install --no-save playwright@1.58
+      - run: npm install --no-save playwright@1.66
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: node tools/gpu-check/run.mjs ${{ matrix.browser }}
