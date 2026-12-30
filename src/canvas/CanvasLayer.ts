@@ -9,6 +9,14 @@ import { Slots, type SlotProfile } from './layerSlots';
 import { pickShed, type Candidate } from './shed';
 import type { Sprite } from './raster';
 import type { DrawItem } from './types';
+import { warmPipelines } from './warmPipelines';
+import { FALLBACK_BLUR_PX, presentOn, publishTwoD, resetTwoD, skip2d, twoD, why2d, type TwoD } from './twoD';
+
+/** Per frame, at most this many texels and sprites are uploaded to the atlas ahead of the frame that draws them; the queue's bound. */
+const PRELOAD_PX = 96_000;
+const PRELOAD_COUNT = 32;
+const MAX_UPLOAD_QUEUE = 2048;
+const FRAME_MS = 1000 / 60;
 
 export type CanvasMarkerOutcome = 'rendered' | 'shed' | 'skipped' | 'missing' | 'held' | 'unavailable';
 export type CanvasMarker = (item: DrawItem, outcome: CanvasMarkerOutcome, start: number, end: number) => void;
@@ -63,6 +71,12 @@ interface LayerProfile extends SlotProfile {
  * Draws a frame whose sprites are all resolved: one `drawImage` per item with its transform, opacity and clip, no DOM per event and no
  * building. The frame path only ever looks bitmaps up (see `CanvasPath`); pixels leave the stage only through here.
  */
+/** An item whose clips include a path (only rect clips go to the GPU batch). */
+const hasPathClip = (it: DrawItem): boolean => {
+  for (const c of it.clip) if (!c.rect) return true;
+  return false;
+};
+
 export class CanvasLayer {
   private readonly slots: Slots;
   private readonly paths = new Map<string, Path2D>();
@@ -72,6 +86,10 @@ export class CanvasLayer {
   private readonly m2 = new Float64Array(6);
   /** Bitmap-to-device matrix of a sprite handed to the GPU batch. */
   private readonly mb = new Float64Array(6);
+  /** Device clip rectangle of the item `item` hands the GPU batch (see `rectClip`). */
+  private readonly cr = new Float64Array(4);
+  /** What the last `draw` sent through the 2D context (see `twoD.ts`). */
+  readonly twoD: TwoD = twoD();
   /** Consecutive sprites composed on the GPU (null: no hardware WebGL2, or it was lost; everything goes through the 2D context). */
   private gl: GlBatch | null = GlBatch.create();
   /** Items drawn and device pixels covered by the last `draw`. */
@@ -86,6 +104,12 @@ export class CanvasLayer {
   /** Pixels the frame would fill with everything drawn (what the budget is compared with). */
   demandPx = 0;
   private shedIds = new Set<string>();
+  private warmed = false;
+  /** Sprites that landed ahead of their frame, waiting for the GPU batch's atlas (`GlBatch.preload`). */
+  private readonly uploads: Sprite[] = [];
+  private preloadPx = 0;
+  private preloadAt = 0;
+  private sentAt = 0;
   private profile: LayerProfile | null = null;
   /** The last frame that was really composed: same inputs mean the stage already shows them, and clear+draw again would only repaint. */
   private prevFrame: { runs: Run[]; resolved: Resolved; budget: number } | null = null;
@@ -126,10 +150,19 @@ export class CanvasLayer {
   /** Sprites the last frame drew through the GPU batch. */
   get gpuDrawn(): number { return this.gl?.drawn ?? 0; }
 
+  /** True once the stage has a size (and the warm-up was started). */
+  get sized(): boolean { return this.slots.width > 0; }
+
   resize(layout: Size, f: number): void {
     // A stage resize clears and re-fits every backing store: the pixels of the last composed frame are gone, so it is no longer a match.
     if (this.slots.needsResize(layout, f)) this.prevFrame = null;
     this.slots.resize(layout, f);
+    // The GPU programs of every kind of draw below are built once the stage has its size, before playback, not in the first frame
+    // that needs each one (see `warmPipelines`).
+    if (!this.warmed && this.slots.width > 0 && (globalThis as { __PAR_NOWARM?: boolean }).__PAR_NOWARM !== true) {
+      this.warmed = true;
+      this.slots.warm((ctx, show) => warmPipelines(ctx, this.gl, [256, 256], [this.slots.width, this.slots.height], show));
+    }
   }
 
   private path(d: string): Path2D {
@@ -145,7 +178,27 @@ export class CanvasLayer {
    * Draws the runs (canvas i = run i) and frees the canvases no run needs. `resolved` has the bitmap of every item (null = skip it).
    * `budget` caps the pixels filled in one frame: past it the least visible items are left out (Infinity = draw everything).
    */
+  /** One budget of queued uploads (`queueUpload`) into the GPU batch's atlas. */
+  preloadUploads(): void {
+    if (!this.gl || this.gl.lost || !this.uploads.length) return;
+    // A budget per display frame, not per call: the look-ahead calls this several times between two frames.
+    const now = performance.now();
+    this.preloadPx = Math.min(PRELOAD_PX * 2, this.preloadPx + ((now - this.preloadAt) / FRAME_MS) * PRELOAD_PX);
+    this.preloadAt = now;
+    if (this.preloadPx < PRELOAD_PX / 4) return;
+    this.preloadPx -= this.gl.preload(this.uploads, this.preloadPx, PRELOAD_COUNT);
+    if (now - this.sentAt >= FRAME_MS) { this.sentAt = now; this.gl.sendUploads(); }
+  }
+
+  /** A sprite stored ahead of its frame: uploaded to the GPU batch's atlas a few per frame, before the frame that first draws it. */
+  queueUpload(sp: Sprite): void {
+    if (!this.gl) return;
+    this.uploads.push(sp);
+    if (this.uploads.length > MAX_UPLOAD_QUEUE) this.uploads.splice(0, this.uploads.length - MAX_UPLOAD_QUEUE);
+  }
+
   draw(runs: Run[], resolved: Resolved, budget = Infinity): void {
+    this.preloadUploads();
     // Nothing the stage shows has changed since the last real compose: same runs, same draw items (keys, transforms, alpha, clip),
     // same bitmaps, same budget. Repainting would clear the stage and draw the identical pixels again — the ending pays that every
     // display frame between two subtitle frames. Only trusted when no diagnostics hook is watching (markers must see every compose)
@@ -155,6 +208,7 @@ export class CanvasLayer {
     this.resetOperationCounts();
     this.drawn = 0;
     this.waited = 0;
+    resetTwoD(this.twoD);
     this.fillPx = 0;
     const t0 = performance.now();
     const left = this.leave(runs, resolved, budget);
@@ -164,6 +218,7 @@ export class CanvasLayer {
     const fallbackUntil = t0 + FALLBACK_MS;
     runs.forEach((run, i) => {
       const ctx = this.slots.open(i, run.layer, run.index);
+      const flushes = this.gl?.flushes ?? 0;
       if (!ctx) {
         unavailable = true;
         if (this.onMarker) {
@@ -181,8 +236,19 @@ export class CanvasLayer {
             if (this.onMarker) this.onMarker(it, 'missing', started, started);
             return;
           }
+          const blurred = (it.blur ?? 0) > 0 || it.spec.plates.some((p) => p.blur > 0);
+          // With the GPU batch, a line waits a frame for its bitmap instead: 2D text and a 2D `ctx.filter` blur need GPU programs of
+          // the browser's rasteriser (glyph masks, a kernel class per width, a colour filter for the opacity), each built in the frame
+          // that first needs it, and they stall the GPU with the batch's work (Edge trace, 2026-12-30).
+          if (skip2d() || this.gl !== null || it.spec.wrap || (blurred && this.twoD.blurPx > FALLBACK_BLUR_PX)) {
+            this.waited++;
+            if (this.onMarker) this.onMarker(it, 'missing', started, started);
+            return;
+          }
           this.drawn++;
-          this.gl?.flush(ctx);
+          this.twoD.fb++;
+          if (blurred) this.twoD.fbBlur++;
+          why2d(this.twoD, 'notBuilt');
           this.fallbackItem(ctx, it);
           if (this.onMarker) this.onMarker(it, 'rendered', started, performance.now());
           return;
@@ -197,18 +263,47 @@ export class CanvasLayer {
         this.drawn++;
         this.fillPx += sp.w * sp.h;
         const started = this.onMarker ? performance.now() : 0;
-        if (this.gl && (isBaked(sp) || it.clip.length > 0 || it.shx !== 0 || it.shy !== 0)) this.gl.flush(ctx);
+        // A clip-cut bitmap is a plain bitmap at a device position: the GPU batch takes it like any sprite (its texels are device pixels).
+        if (this.gl && isBaked(sp)) {
+          const f = this.slots.f;
+          const m = this.mb;
+          m[0] = 1; m[1] = 0; m[2] = 0; m[3] = 1; m[4] = sp.x * f; m[5] = sp.y * f;
+          if (this.gl.add(sp, m, Math.min(1, Math.max(0, it.alpha)), 0, 0)) { if (this.onMarker) this.onMarker(it, 'rendered', started, performance.now()); return; }
+        }
+        if (this.gl && (isBaked(sp) || hasPathClip(it) || ((it.shx !== 0 || it.shy !== 0) && !!it.blur))) {
+          why2d(this.twoD, isBaked(sp) ? `baked:${this.gl.refused}` : hasPathClip(it) ? 'pathClip' : 'shearBlur');
+          this.gl.flush(ctx);
+        }
         if (isBaked(sp)) this.baked(ctx, it, sp);
         else this.item(ctx, it, sp);
         if (this.onMarker) this.onMarker(it, 'rendered', started, performance.now());
       });
-      this.gl?.flush(ctx);
+      this.finishRun(ctx, i, run, flushes);
     });
     this.slots.closeFrom(runs.length);
     this.compositeMs = performance.now() - t0;
+    if (this.gl) { const u = this.gl.uploads(); this.twoD.ups = u.ups; this.twoD.upPx = u.upPx; this.twoD.resets = u.resets; this.twoD.taps = u.taps; this.twoD.pre = u.pre; this.twoD.parts = this.gl.parts; }
+    this.twoD.made = this.slots.made; this.twoD.moved = this.slots.moved; this.twoD.runs = runs.length; this.slots.made = this.slots.moved = 0;
+    publishTwoD(this.twoD);
     // Remember what the stage shows now. A run whose canvas could not open left part of the frame undrawn — nothing may be
     // "skipped as already painted" against that. An empty frame is not a picture worth remembering either.
     this.prevFrame = !unavailable && runs.length ? { runs, resolved, budget } : null;
+  }
+
+  /**
+   * The run's last GPU items: a run the batch drew all of (no flush for a 2D draw since it opened) is shown as the batch's bitmap
+   * on its own `bitmaprenderer` canvas; any other lays them onto its 2D canvas as before.
+   */
+  private finishRun(ctx: CanvasRenderingContext2D | null, i: number, run: Run, flushes: number): void {
+    const gl = this.gl;
+    if (!gl || !ctx) { this.slots.unpresent(i); return; }
+    if (gl.flushes === flushes && gl.pending && presentOn()) {
+      const bmp = gl.present();
+      if (bmp && this.slots.present(i, bmp, run.layer, run.index)) { this.twoD.shown++; this.slots.clean(i); return; }
+      bmp?.close();
+    }
+    this.slots.unpresent(i);
+    gl.flush(ctx);
   }
 
   /** Same stage contents: identical runs, draw items and resolved bitmaps (object identity: a cached sprite is immutable) at the same budget. */
@@ -266,6 +361,18 @@ export class CanvasLayer {
     this.drawImage();
   }
 
+  /** The device rectangle of an item's clips when every one is a plain rect (their intersection), else null. Reuses one array. */
+  private rectClip(it: DrawItem, f: number): Float64Array | null {
+    let x0 = -1e9, y0 = -1e9, x1 = 1e9, y1 = 1e9;
+    for (const c of it.clip) {
+      if (!c.rect) return null;
+      x0 = Math.max(x0, c.rect[0]); y0 = Math.max(y0, c.rect[1]); x1 = Math.min(x1, c.rect[2]); y1 = Math.min(y1, c.rect[3]);
+    }
+    const r = this.cr;
+    r[0] = x0 * f; r[1] = y0 * f; r[2] = x1 * f; r[3] = y1 * f;
+    return r;
+  }
+
   private clip(ctx: CanvasRenderingContext2D, c: ClipShape): void {
     if (c.rect) {
       ctx.beginPath();
@@ -284,7 +391,11 @@ export class CanvasLayer {
     const rxScale = (it.rx && it.spec.rx) ? it.rx / it.spec.rx : 1;
     // Transform and alpha are set for every item; only clipping needs a saved state.
     const clipped = it.clip.length > 0;
-    if (clipped) {
+    // Rect clips (the only clips `\t` can animate, so the ones left after baking) go to the GPU batch as a device rectangle.
+    const rect = clipped && this.gl ? this.rectClip(it, f) : null;
+    let saved = false;
+    if (clipped && !rect) {
+      saved = true;
       ctx.setTransform(f, 0, 0, f, 0, 0);
       ctx.save();
       this.stateChange();
@@ -311,16 +422,27 @@ export class CanvasLayer {
     e += a * sx + c * sy; g += b * sx + d * sy;
     const m = this.m;
     m[0] = a; m[1] = b; m[2] = c; m[3] = d; m[4] = e; m[5] = g;
-    if (this.gl && !clipped && it.shx === 0 && it.shy === 0) {
+    // A shear is part of the affine placement the batch takes; only a blur under a shear (not separable along the bitmap axes) stays 2D.
+    if (this.gl && (!clipped || rect) && ((it.shx === 0 && it.shy === 0) || !it.blur)) {
       // The bitmap lands scaled by kx, ky; a device-space sigma is that many texels less along each bitmap axis (rotation keeps the
       // axes, so the gaussian stays separable in texel space).
       const ky = s / it.spec.scale, kx = ky * rxScale, bp = it.blur ? it.blur * f * s : 0;
       const mb = this.mb;
       mb[0] = a * kx; mb[1] = b * kx; mb[2] = c * ky; mb[3] = d * ky; mb[4] = e; mb[5] = g;
       const sx = bp > 0 ? bp / (kx * Math.hypot(a, b)) : 0, sy = bp > 0 ? bp / (ky * Math.hypot(c, d)) : 0;
-      if (this.gl.add(sp, mb, Math.min(1, Math.max(0, it.alpha)), sx, sy)) return;
+      if (this.gl.add(sp, mb, Math.min(1, Math.max(0, it.alpha)), sx, sy, rect)) return;
+      why2d(this.twoD, this.gl.refused);
       this.gl.flush(ctx);
     }
+    if (clipped && !saved) {
+      saved = true;
+      ctx.setTransform(f, 0, 0, f, 0, 0);
+      ctx.save();
+      this.stateChange();
+      for (const c of it.clip) this.clip(ctx, c);
+    }
+    if (skip2d()) { if (saved) ctx.restore(); return; }
+    this.twoD.d2++;
     ctx.setTransform(a, b, c, d, e, g);
     this.stateChange();
     ctx.globalAlpha = Math.min(1, Math.max(0, it.alpha));
@@ -333,10 +455,11 @@ export class CanvasLayer {
     // runtime probe in `filterSpace.ts`, not by spec readings; `filterPx` divides the radius back out only where that is the case.
     const blurPx = it.blur ? it.blur * f * s : 0;
     const dw = sp.w * k * rxScale, dh = sp.h * k;
+    if (blurPx > 0) { this.twoD.d2Blur++; this.twoD.blurPx += (Math.hypot(a, b) * dw + 6 * blurPx) * (Math.hypot(c, d) * dh + 6 * blurPx); }
     if (blurPx > 0) this.blurred(ctx, sp, dw, dh, `blur(${filterPx(blurPx, f, filterUserSpace())}px)`, blurPx);
     else ctx.drawImage(sp.canvas as CanvasImageSource, 0, 0, sp.w, sp.h, 0, 0, dw, dh);
     this.drawImage();
-    if (clipped) {
+    if (saved) {
       ctx.restore();
       this.stateChange();
     }
@@ -452,7 +575,9 @@ export class CanvasLayer {
       if (sigma > 0) {
         ctx.save();
         const reach = 3 * sigma + (p.strokeW * k * f) / 2 + Math.hypot(p.dx + (p.shadow?.dx ?? 0), p.dy + (p.shadow?.dy ?? 0)) * k * f;
-        this.clipAround(ctx, boxW, it.size, Math.ceil(reach) + 2 + Math.ceil(it.size * f));
+        const pad = Math.ceil(reach) + 2 + Math.ceil(it.size * f);
+        this.clipAround(ctx, boxW, it.size, pad);
+        this.twoD.blurPx += (boxW * f + 2 * pad) * (it.size * f + 2 * pad);
         ctx.filter = `blur(${filterPx(sigma, f, filterUserSpace())}px)`;
       }
       if (p.shadow) {

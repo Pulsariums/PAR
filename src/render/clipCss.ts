@@ -1,6 +1,7 @@
 import { drawingBounds, parseDrawing, rectOfDrawing } from '../parser/DrawingParser';
 import type { ClipSpec } from '../types/script';
 
+import { fastClip } from './clipFast';
 import { drawingToPath } from './drawingPath';
 
 const FAR = 1e6;
@@ -48,6 +49,15 @@ const computeShape = (clip: ClipSpec): ClipShape | null => {
     boxRect = [x1, y1, x2, y2];
     inner = `M ${f(x1)} ${f(y1)} H ${f(x2)} V ${f(y2)} H ${f(x1)} Z`;
   } else if (clip.drawing) {
+    // m / n / l / b drawings (every clip of a typeset opening) go straight from text to path, allocating a fraction of the general parse.
+    const fast = fastClip(clip.drawing, clip.scale ?? 1);
+    if (fast) {
+      if (!fast.d) return clip.inverse ? null : EMPTY;
+      if (clip.inverse) return { d: `${OUTER} ${fast.d}`, evenodd: true };
+      const k = (clip.scale ?? 1) > 1 ? Math.pow(2, (clip.scale ?? 1) - 1) : 1;
+      const sc = (b: [number, number, number, number]): [number, number, number, number] => [b[0] / k, b[1] / k, b[2] / k, b[3] / k];
+      return fast.rect ? { d: fast.d, evenodd: false, rect: sc(fast.rect) } : { d: fast.d, evenodd: false, bbox: fast.bbox ? sc(fast.bbox) : undefined };
+    }
     const cmds = parseDrawing(clip.drawing);
     inner = drawingToPath(cmds, clip.scale ?? 1);
     const b = drawingBounds(cmds);

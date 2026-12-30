@@ -4,8 +4,8 @@ import type { AssEvent, AssStyle, ScriptInfo, Transition } from '../types/script
 
 import { createMoveParams, createPosParams } from './LineAnim';
 import { isPlated } from './plated';
-import type { LineMemo } from './lineMemo';
-import { assignState, foldOps, stateFromStyle, styleBase, type FoldEnv, type TextState } from './State';
+import { lineMemo, type LineMemo } from './lineMemo';
+import { assignState, copyState, foldOps, stateFromStyle, styleBase, type FoldEnv, type TextState } from './State';
 
 /** An event with everything that does not depend on time or screen size resolved once. */
 export interface PreparedLine {
@@ -102,13 +102,23 @@ const intoEnv: FoldEnv = {
  * made a new state each, which lived just long enough to make V8 allocate every later one directly in the old generation.
  */
 export const firstStateInto = (line: PreparedLine, t: number, styles: Map<string, AssStyle>, out: TextState): TextState => {
-  assignState(out, styleBase(line.style));
   intoLine = line;
   intoStyles = styles;
   intoEnv.t = t;
   intoEnv.durationMs = line.durationMs;
   const frag = line.event.fragments[0];
-  const r = frag ? foldOps(out, frag.ops, intoEnv) : out;
+  if (!frag) return assignState(out, styleBase(line.style));
+  // The ops before the first `\t` give the same state at every t: folded once per line, then only the rest is folded per frame.
+  const memo = lineMemo(line);
+  let pre = memo.prefix;
+  if (!pre || pre.styles !== styles || pre.ops !== frag.ops) {
+    let from = frag.ops.findIndex((o) => o.type === 't');
+    if (from < 0) from = frag.ops.length;
+    const s = foldOps(copyState(styleBase(line.style)), frag.ops.slice(0, from), intoEnv);
+    memo.prefix = pre = { styles, ops: frag.ops, state: copyState(s), from };
+  }
+  assignState(out, pre.state as TextState);
+  const r = foldOps(out, frag.ops, intoEnv, pre.from);
   if (r !== out) assignState(out, r);
   return out;
 };

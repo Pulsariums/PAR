@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { prepareLine, evalStates } from '../src/anim/Prepared';
 import { fadeAlphaAt, positionAt } from '../src/anim/LineAnim';
-import { analyzeLine, AUTO_LOAD, chooseMode } from '../src/canvas/eligibility';
+import { analyzeLine, AUTO_LOAD, chooseMode, wrapRoom } from '../src/canvas/eligibility';
+import { wrapRows } from '../src/canvas/wrap';
 import { specKey } from '../src/canvas/key';
 import { planLine } from '../src/canvas/plan';
 import { qRatio, qSigma, qSize, colourCss } from '../src/canvas/quant';
@@ -38,13 +39,19 @@ describe('canvas eligibility', () => {
     expect(why('{\\pos(1,1)\\k20}K')).toBe('karaoke');
     expect(why('{\\pos(1,1)\\p1}m 0 0 l 5 5')).toBe('drawing');
     expect(why('{\\pos(1,1)}A{\\c&HFF&}B')).toBe('fragments');
-    expect(why('{\\pos(1,1)}two words')).toBe('whitespace');
     expect(why('{\\pos(1,1)}a\\Nb')).toBe('whitespace');
     expect(why('{\\pos(1,1)\\rBox}K')).toBe('reset');
     expect(why('{\\pos(1,1)\\t(0,100,\\fry40)}K')).toBe('tag fry');
     expect(why('{\\pos(1,1)}K', 'Box')).toBe('box');
     expect(why('K')).toBe('stacking'); // collision stacking needs the DOM measure
-    expect(why('{\\pos(1,1)}' + 'x'.repeat(17))).toBe('long');
+    expect(why('{\\pos(1,1)}' + 'x'.repeat(17))).toBe('ok'); // no space: libass never breaks it
+    expect(why('{\\pos(1,1)}' + 'x'.repeat(121))).toBe('long');
+  });
+
+  it('takes a spaced line as one sprite, wrapping or not', () => {
+    expect(why('{\\pos(1,1)}two words')).toBe('ok');
+    expect(why('{\\pos(1,1)\\q2}' + 'wide words '.repeat(6) + 'end')).toBe('ok');
+    expect(why('{\\pos(1,1)}' + 'wide words '.repeat(6) + 'end')).toBe('ok'); // may wrap: rows by measurement
   });
 
   it('scores filters and plates higher and records which keys a \\t animates', () => {
@@ -301,5 +308,22 @@ describe('shear', () => {
     const none = line('{\\an5\\pos(5,5)}K');
     const c = planLine(none.l, 0, env(none.sc), new Set(), { blur: 0 });
     expect([c.shx, c.shy]).toEqual([0, 0]);
+  });
+});
+
+describe('canvas wrapping (libass smart wrap)', () => {
+  const w = (t: string): number => t.length * 10;
+  it('breaks at the last space before the room and evens the rows out', () => {
+    expect(wrapRows('aa bb cc dd ee', 1000, 0, w)).toEqual(['aa bb cc dd ee']);
+    expect(wrapRows('aaaa bb cc dd', 100, 0, w)).toEqual(['aaaa bb', 'cc dd']);
+    expect(wrapRows('aa bb cc dd ee ff', 120, 0, w)).toEqual(['aa bb cc', 'dd ee ff']);
+    expect(wrapRows('aa bb cc dd ee ff', 120, 1, w)).toEqual(['aa bb cc dd', 'ee ff']);
+    expect(wrapRows('aaaaaaaaaaaaaa', 50, 0, w)).toEqual(['aaaaaaaaaaaaaa']);
+    expect(wrapRows('one two', 10, 2, w)).toEqual(['one two']);
+  });
+  it('gives a line that may wrap its room and one that cannot none', () => {
+    expect(wrapRoom(line('{\\pos(1,1)}' + 'wide words '.repeat(60) + 'end').l)).toBeGreaterThan(0);
+    expect(wrapRoom(line('{\\pos(1,1)}two words').l)).toBe(0);
+    expect(wrapRoom(line('{\\pos(1,1)}' + 'x'.repeat(100)).l)).toBe(0);
   });
 });

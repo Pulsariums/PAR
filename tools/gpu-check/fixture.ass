@@ -1,0 +1,22 @@
+[Script Info]
+ScriptType: v4.00+
+WrapStyle: 0
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Lyric,DejaVu Sans,60,&H0002048B,&H00FFFFFF,&H00E3EFF0,&H00424E83,-1,0,0,0,100,100,2,0,1,2.7,0,2,30,30,20,1
+Style: Kanji,DejaVu Sans,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,95,0,0,1,0,0,8,30,30,70,1
+Style: Title,DejaVu Sans,72,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,1,5,30,30,20,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:02.80,Title,,0,0,0,,{\pos(960,540)\fad(300,300)}A short title
+Dialogue: 1,0:00:00.50,0:00:03.50,Lyric,,0,0,0,,{\an5\pos(960,1030)\fad(350,350)\bord6\c&H00424E83&\3c&H00424E83&\alpha&H40&\blur60\t(0,350,\blur6)\t(2650,3000,\blur60)}A lyric line long enough to wrap onto two rows in the script, as libass breaks it
+Dialogue: 2,0:00:00.50,0:00:03.50,Lyric,,0,0,0,,{\an5\pos(960,1030)\fad(350,350)\c&H00E3EFF0&\alpha&H00&\blur4\t(0,350,\blur0.4)\t(2650,3000,\blur4)}A lyric line long enough to wrap onto two rows in the script, as libass breaks it
+Dialogue: 0,0:00:01.00,0:00:03.00,Kanji,,0,0,0,,{\clip(0,0,710,1080)\t(,\clip(0,0,877,1080))\an5\pos(960,89)\c&HFFFFFF&\blur0.8}正義ぶってるHEROのJOKERだな正義ぶってる
+Dialogue: 0,0:00:01.00,0:00:03.00,Kanji,,0,0,0,,{\an5\pos(960,160)\shad2\blur0.5\c&HFFFFFF&\1a&H10&\4a&H70&\fad(0,400)}化けを纏ったあなたの正体は幽霊以上の恐ろしや
+Dialogue: 0,0:00:01.20,0:00:01.60,Kanji,,0,0,0,,{\an5\pos(500,400)\blur2\t(\frz30)}光
+Dialogue: 0,0:00:01.25,0:00:01.65,Kanji,,0,0,0,,{\an5\pos(540,400)\blur2\t(\frz30)}影
+Dialogue: 0,0:00:01.30,0:00:01.70,Kanji,,0,0,0,,{\an5\pos(580,400)\blur2\t(\frz30)}闇

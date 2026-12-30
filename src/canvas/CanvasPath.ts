@@ -49,6 +49,8 @@ export class CanvasPath {
   private marker: CanvasEventMarker | null = null;
   readonly cache: SpriteCache<Sprite>;
   private modes = new Map<string, 'dom' | 'canvas'>();
+  private offGpu = 0;
+  private readonly offGpuWhy: Record<string, number> = {};
   private readonly staticItems = new Map<string, { generation: number; item: DrawItem }>();
   private cacheGeneration = 0;
   private staticEnv = '';
@@ -73,7 +75,17 @@ export class CanvasPath {
   constructor(overlay: Overlay, readonly mode: () => RenderMode, capBytes: number, readonly loadShedding: () => 'auto' | 'off' = () => 'auto') {
     this.layer = new CanvasLayer(overlay);
     this.cache = new SpriteCache<Sprite>(capBytes);
+    this.cache.landed = (sp) => this.layer.queueUpload(sp);
   }
+
+  /** Uploads a few built bitmaps to the GPU batch's atlas ahead of their frame (called between frames). */
+  preloadUploads(): void { this.layer.preloadUploads(); }
+
+  /**
+   * Sizes the stage before the first canvas line, so the GPU warm-up runs then: started by the first frame's resize it fell in the
+   * first frames of the first line (39 to 44 ms frames in an Edge trace, 2026-12-30).
+   */
+  prepareStage(env: LineEnv): void { if (this.enabled && !this.layer.sized) this.layer.resize(env.layout, env.devScale ?? 1); }
 
   setProfiling(enabled: boolean): void {
     this.profiling = enabled;
@@ -114,7 +126,10 @@ export class CanvasPath {
       if (!m) {
         const c = this.complexity(l);
         if (load < 0) load = visible.reduce((n, v) => n + (this.complexity(v).eligible ? this.complexity(v).score : 0), 0);
-        m = chooseMode(this.mode(), c, load, this.busy(nowMs));
+        // With WebGL2 every line the canvas can draw goes there: the DOM's SVG filters and text build browser GPU programs the
+        // first time each kind shows, mid-playback, and nothing outside the batch can build them ahead (Edge traces, 2026-12-30).
+        m = c.eligible && this.mode() !== 'dom' && this.layer.gpu ? 'canvas' : chooseMode(this.mode(), c, load, this.busy(nowMs));
+        if (m === 'dom' && this.layer.gpu) { this.offGpu++; const r = c.reason || 'mode'; this.offGpuWhy[r] = (this.offGpuWhy[r] ?? 0) + 1; }
       }
       next.set(l.event.id, m);
       return m === 'canvas';
@@ -263,7 +278,7 @@ export class CanvasPath {
       sprites: this.cache.size, spriteBytes: this.cache.bytes, spriteHits: this.cache.hits, spriteMisses: this.cache.misses, prewarmed: this.cache.prewarmed,
       evictions: this.cache.evictions, detailDropped: this.dropped.blur, skipped: this.skipped, runs: this.runs, runsMerged: this.merged, drawn: this.layer.drawn, shed: this.layer.shed, shedBudgetMpx: this.shedding.budget < Infinity ? Math.round(this.shedding.budget / 1e4) / 100 : 0, fillMpx: Math.round(this.layer.fillPx / 1e4) / 100,
       missing: this.missing, missedTotal: this.missedTotal, held: this.held, compositeMs: Math.round(this.layer.compositeMs * 100) / 100,
-      gpuDrawn: this.layer.gpuDrawn,
+      gpuDrawn: this.layer.gpuDrawn, offGpu: this.offGpu, offGpuWhy: { ...this.offGpuWhy },
     };
   }
 

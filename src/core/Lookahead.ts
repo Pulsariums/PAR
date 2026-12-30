@@ -24,6 +24,9 @@ export const COLD_RANGE_MS = 60000;
 export const COLD_SLICE_MS = 4;
 /** At most this many slices chained in one pump (only while the measured room of the last frames still lasts). */
 const PUMP_MAX_SLICES = 4;
+/** Lines starting within this many ms of the playhead are parsed between frames (`Timeline.prepareAhead`), at most `PARSE_SLICE_MS` per pump. */
+const PARSE_AHEAD_MS = 6000;
+const PARSE_SLICE_MS = 2;
 
 /**
  * Builds the sprites the coming frames need, ahead of the frame that draws them. The warm plan (`WarmPlanner`) says what and in
@@ -84,6 +87,7 @@ export class Lookahead {
   begin(t: number, env: LineEnv): void {
     if (!this.path.enabled) return;
     this.lastEnv = env;
+    this.path.prepareStage?.(env);
     if (this.planner.isSeek(t)) { this.clear(); this.lastEnv = env; this.planner.seek(t, this.lines()); }
     this.lastT = t;
   }
@@ -273,6 +277,11 @@ export class Lookahead {
       return;
     }
     const budget = playing ? Math.min(COLD_SLICE_MS, slice) : slice;
+    // Lines about to appear are parsed first, a line at a time against the clock: the frame they enter in then only looks them up.
+    const parseUntil = performance.now() + Math.min(PARSE_SLICE_MS, budget / 2);
+    this.lines().prepareAhead?.(this.lastT, this.lastT + PARSE_AHEAD_MS, parseUntil);
+    // Bitmaps already built go to the GPU atlas a few per slice, before the frame that first draws them.
+    this.path.preloadUploads?.();
     // Expansion throughput: one 4 ms slice of ~128 counted requests capped a dense ending at ~3k req/s (workers 23 % idle). A slice
     // now expands on TIME inside the planner; here a further slice is chained only while this frame's measured room still lasts,
     // so a busy frame never pays for catch-up work it has no space for.

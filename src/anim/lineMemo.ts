@@ -13,7 +13,11 @@ export interface LineMemo {
   reuse?: unknown;
   complexity?: { owner: object; value: unknown };
   strip?: unknown;
+  /** Canvas wrap of the line (`SpriteSpec.wrap`), null when it cannot wrap. */
+  wrap?: unknown;
   visualKey?: string;
+  /** `firstStateInto`: the first fragment's state after its ops before the first `\\t` (time-independent). */
+  prefix?: { styles: object; ops: readonly unknown[]; state: unknown; from: number };
 }
 
 export const lineMemo = (line: { memo?: LineMemo }): LineMemo => (line.memo ??= {});

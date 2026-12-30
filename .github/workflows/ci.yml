@@ -26,3 +26,23 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:site
+
+  gpu-path:
+    # Plays a fixture with the WebGL2 batch on in Chromium and Firefox: every line must be drawn by the batch (no DOM, no 2D).
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:lib
+      - run: npm install --no-save playwright@1.58
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node tools/gpu-check/run.mjs ${{ matrix.browser }}

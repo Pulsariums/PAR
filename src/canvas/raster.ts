@@ -1,4 +1,5 @@
 import type { PlateSpec, SpriteSpec } from './types';
+import { wrapRows } from './wrap';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type Surface = HTMLCanvasElement | OffscreenCanvas;
@@ -76,7 +77,7 @@ const scratchFor = (w: number, h: number): { c: Surface; ctx: Ctx } | null => {
 const fontOf = (s: SpriteSpec): string => `${s.italic ? 'italic ' : ''}${s.weight} ${s.size * s.ratio}px ${s.family}`;
 
 /** Draws one plate (text shadow, stroke, fill, carve) with its box top-left at (`ox`, `oy`) layout units. */
-const paintPlate = (ctx: Ctx, s: SpriteSpec, p: PlateSpec, ox: number, oy: number, baseline: number): void => {
+const paintPlate = (ctx: Ctx, s: SpriteSpec, p: PlateSpec, ox: number, oy: number, baseline: number, str: string): void => {
   ctx.setTransform(s.scale, 0, 0, s.scale, 0, 0);
   ctx.translate(ox + p.dx * s.rx, oy + p.dy);
   ctx.scale(s.rx, 1);
@@ -86,15 +87,15 @@ const paintPlate = (ctx: Ctx, s: SpriteSpec, p: PlateSpec, ox: number, oy: numbe
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
   const text = (fill: string | null, stroke: string | null, w: number, dx = 0, dy = 0): void => {
-    if (stroke && w > 0) { ctx.lineWidth = w; ctx.strokeStyle = stroke; ctx.strokeText(s.text, dx, baseline + dy); }
-    if (fill) { ctx.fillStyle = fill; ctx.fillText(s.text, dx, baseline + dy); }
+    if (stroke && w > 0) { ctx.lineWidth = w; ctx.strokeStyle = stroke; ctx.strokeText(str, dx, baseline + dy); }
+    if (fill) { ctx.fillStyle = fill; ctx.fillText(str, dx, baseline + dy); }
   };
   if (p.shadow) text(p.shadow.colour, p.strokeW > 0 ? p.shadow.colour : null, p.strokeW, p.shadow.dx, p.shadow.dy);
   text(p.fill, p.stroke, p.strokeW);
   if (p.carve) {
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = '#000';
-    ctx.fillText(s.text, 0, baseline);
+    ctx.fillText(str, 0, baseline);
     ctx.globalCompositeOperation = 'source-over';
   }
 };
@@ -140,6 +141,9 @@ export const buildSprite = (s: SpriteSpec): Sprite | null => {
   const tm = m.measureText(s.text);
   const asc = tm.fontBoundingBoxAscent;
   const desc = tm.fontBoundingBoxDescent;
+  // Rows of a wrapping line, each `size` below the last (libass: previous descent + next ascent, one cell), aligned in the block.
+  const texts = s.wrap ? wrapRows(s.text, s.wrap.room, s.wrap.style, (t) => m.measureText(t).width * s.rx) : [s.text];
+  const tms = texts.length > 1 ? texts.map((t) => m.measureText(t)) : [tm];
   // libass requests the face at the size where its (win-metrics) ascent+descent cell equals `\fs`, and the baseline sits at
   // `winAsc/(winAsc+winDesc)` of that box. `size` here is exactly that box (`ratio` maps `\fs` to the CSS size that yields it, see
   // `fonts/ratio.ts`), so the baseline is the measured ascent rescaled onto `size`. When the browser's own cell already sums to
@@ -147,30 +151,40 @@ export const buildSprite = (s: SpriteSpec): Sprite | null => {
   // `\fs` box instead of drifting (which pushed tall glyphs out of absolute `\clip` masks).
   const cell = asc + desc;
   const baseline = cell > 0 ? (s.size * asc) / cell : (s.size - cell) / 2 + asc;
-  const boxW = tm.width * s.rx;
-  const b = inkBounds(s, tm, baseline, boxW);
+  const boxW = Math.max(...tms.map((x) => x.width)) * s.rx;
+  const ax = s.wrap?.ax ?? 0;
+  const rows = tms.map((x, i) => ({ text: texts[i], dx: ax * (boxW - x.width * s.rx), dy: i * s.size, b: inkBounds(s, x, baseline, x.width * s.rx) }));
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const r of rows) {
+    b.x0 = Math.min(b.x0, r.b.x0 + r.dx); b.x1 = Math.max(b.x1, r.b.x1 + r.dx);
+    b.y0 = Math.min(b.y0, r.b.y0 + r.dy); b.y1 = Math.max(b.y1, r.b.y1 + r.dy);
+  }
   // Whole device pixels from the box origin: the glyph keeps the same sub-pixel phase whatever the bitmap's size.
   const left = Math.floor(b.x0 * s.scale) - 1;
   const top = Math.floor(b.y0 * s.scale) - 1;
   const w = Math.ceil(b.x1 * s.scale) + 1 - left;
   const h = Math.ceil(b.y1 * s.scale) + 1 - top;
   if (w > MAX_SIDE || h > MAX_SIDE || w < 1 || h < 1) return null;
+  // The glyph rasteriser puts a horizontal baseline on a whole device row; it is drawn on the nearest one and the bitmap carries
+  // the difference, so the glyphs land on the exact baseline (fs 60 line vs libass: 0.8 device px low without this).
+  const bl = Math.round(baseline * s.scale) / s.scale;
   const ox = left / s.scale;
   const oy = top / s.scale;
   const canvas = makeSurface(w, h);
   const ctx = ctxOf(canvas);
   if (!ctx) return null;
   for (const p of s.plates) {
-    if (p.blur <= 0 && !p.carve) { paintPlate(ctx, s, p, -ox, -oy, baseline); continue; }
+    if (p.blur <= 0 && !p.carve) { for (const r of rows) paintPlate(ctx, s, p, r.dx - ox, r.dy - oy, bl, r.text); continue; }
     const t = scratchFor(w, h);
     if (!t) return null;
     t.ctx.setTransform(1, 0, 0, 1, 0, 0);
     t.ctx.clearRect(0, 0, w, h);
-    paintPlate(t.ctx, s, p, -ox, -oy, baseline);
+    for (const r of rows) paintPlate(t.ctx, s, p, r.dx - ox, r.dy - oy, bl, r.text);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.filter = p.blur > 0 ? `blur(${p.blur * s.scale}px)` : 'none';
     ctx.drawImage(t.c as CanvasImageSource, 0, 0, w, h, 0, 0, w, h);
     ctx.filter = 'none';
   }
-  return { canvas, w, h, boxW, ox, oy, bytes: w * h * 4 };
+  // The block keeps the anchor of its alignment: the draw places one row's box (`ay * size`), the rest of the block is carried here.
+  return { canvas, w, h, boxW, ox, oy: oy + baseline - bl - (s.wrap?.ay ?? 0) * (rows.length - 1) * s.size, bytes: w * h * 4 };
 };

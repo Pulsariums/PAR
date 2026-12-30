@@ -17,6 +17,8 @@ const LONG_MS = 60_000;
 const KEEP_LINES = 4096;
 const KEEP_BEHIND_MS = 5_000;
 const KEEP_AHEAD_MS = 600_000;
+/** Most lines `prepareAhead` prepares past the playhead. */
+const AHEAD_LINES = 3000;
 
 export class Timeline {
   /** Prepared lines by sorted position; a lazy timeline fills them on first use. */
@@ -167,6 +169,25 @@ export class Timeline {
   /** How many lines start in (`aMs`, `bMs`] (none is prepared). */
   startCount(aMs: number, bMs: number): number {
     return Math.max(0, this.upper(bMs) - this.upper(aMs));
+  }
+
+  /**
+   * Prepares (parses) lines starting in (`aMs`, `bMs`] until the clock passes `untilMs`, one line at a time, so the look-ahead can
+   * spend a few milliseconds per slice on it. An opening adds over 100 lines in one frame; prepared in that frame, their override
+   * tags took 36 to 42 ms of it (RTX 4060 laptop, Edge trace, 2026-12-29).
+   */
+  prepareAhead(aMs: number, bMs: number, untilMs: number): boolean {
+    if (!this.prep) return true;
+    this.sweep(aMs, bMs);
+    // Held lines cost memory until the playhead passes them: at most `AHEAD_LINES`. Yomi no Tsugai 15 starts 1585 lines between 21.5
+    // and 21.75 s; with 600 the rest were prepared in the look-ahead slice that needed them (a 49 ms frame on an RTX 4060 laptop, 2026-12-30).
+    const i0 = this.upper(aMs);
+    for (let i = i0, e = Math.min(this.upper(bMs), i0 + AHEAD_LINES); i < e; i++) {
+      if (this.lines[i]) continue;
+      if (performance.now() >= untilMs) return false;
+      this.at(i);
+    }
+    return true;
   }
 
   /** Lines starting in (`aMs`, `bMs`], in start order (what is about to appear). */

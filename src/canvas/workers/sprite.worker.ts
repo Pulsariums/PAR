@@ -24,7 +24,7 @@ attachSpriteHost(scope, {
     return { bitmap, w: s.w, h: s.h, boxW: s.boxW, ox: s.ox, oy: s.oy, bytes: s.bytes };
   },
   addFace: async (f) => {
-    const face = new FontFace(f.family, f.data, { weight: String(f.weight), style: f.italic ? 'italic' : 'normal', display: 'block', ...(f.overrides ?? {}) });
+    const face = new FontFace(f.family, await f.data.arrayBuffer(), { weight: String(f.weight), style: f.italic ? 'italic' : 'normal', display: 'block', ...(f.overrides ?? {}) });
     await face.load();
     scope.fonts.add(face);
     faces.set(f.key, face);

@@ -32,6 +32,8 @@ export class SpriteCache<S extends Sized> {
   private readonly graveyard: Array<{ close: () => void }> = [];
   /** Told when a key is stored, evicted or everything is dropped (the warm plan keeps its list of missing sprites from this). */
   watch: CacheWatch | null = null;
+  /** Told of every bitmap stored ahead of its frame (the GPU batch uploads them to its atlas between frames). */
+  landed: ((s: S) => void) | null = null;
 
   constructor(capBytes: number) {
     this.cap = capBytes;
@@ -106,6 +108,7 @@ export class SpriteCache<S extends Sized> {
   private add(key: string, s: S | null, pin: boolean): void {
     const bytes = s ? s.bytes : 16;
     this.watch?.stored(key);
+    if (s) this.landed?.(s);
     if (!pin) { this.lru.set(key, s, bytes); return; }
     this.reservePin(bytes);
     this.pinned.set(key, { s, bytes });

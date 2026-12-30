@@ -5,7 +5,19 @@ import type { RenderMode } from './types';
 
 /** Tags the canvas path reproduces exactly; anything else (3D rotation, `\be`, karaoke, underline...) stays DOM. */
 const ALLOWED = new Set(['fn', 'fs', 'b', 'i', 'fscx', 'fscy', 'fsp', 'frz', 'fax', 'fay', 'xbord', 'ybord', 'xshad', 'yshad', 'blur', 'c1', 'c2', 'c3', 'c4', 'a1', 'a2', 'a3', 'a4']);
-const MAX_CHARS = 16;
+/** Longest line drawn as one sprite (the bitmap side limit takes over above it). */
+const MAX_LINE_CHARS = 120;
+/**
+ * Upper bound of a character's advance as a share of the font size, by class (above the widths of common sans and serif faces,
+ * Liberation Sans Bold being the widest of the script's lyric faces), so a line that might wrap is broken by measurement.
+ */
+const advance = (ch: string): number => {
+  if (/[\s\u00a0.,:;'!|ijlIftr\u0131]/.test(ch)) return 0.42;
+  if (/[mwMW%@\u00c6\u00e6\u0152\u0153\u00bc-\u00be]/.test(ch)) return 1.0;
+  if (ch !== ch.toLowerCase() || /[&\u00a9\u00ae]/.test(ch)) return 0.8;
+  if (/[\u0000-\u024f]/.test(ch)) return 0.68;
+  return 1.05;
+};
 
 export interface Complexity {
   eligible: boolean;
@@ -35,6 +47,35 @@ const badSet = (o: SetOp): string => {
   return ALLOWED.has(o.key) ? '' : `tag ${o.key}`;
 };
 
+/** True when the line surely stays on one line in libass (else its sprite carries `SpriteSpec.wrap`): `\q2`, or no wider (by a generous estimate) than the space it may wrap in. */
+const oneLine = (line: PreparedLine, text: string, chars: number): boolean => {
+  if (!/[ \u00a0]/.test(text)) return true;
+  if (line.wrapStyle === 2) return true;
+  let fs = line.style.fontSize, sx = line.style.scaleX, sp = 0;
+  for (const o of opsOf(line)) {
+    const sets = o.type === 'set' ? [o] : o.type === 't' ? o.ops : [];
+    for (const x of sets) {
+      if (x.type !== 'set') continue;
+      const v = Number(x.value);
+      if (!Number.isFinite(v)) continue;
+      if (x.key === 'fs') fs = Math.max(fs, v);
+      else if (x.key === 'fscx') sx = Math.max(sx, v);
+      else if (x.key === 'fsp') sp = Math.max(sp, v);
+    }
+  }
+  const room = line.fullRect[2] - line.fullRect[0] - line.margins.l - line.margins.r;
+  let em = 0;
+  for (const ch of text) em += advance(ch);
+  return em * fs * sx / 100 + chars * Math.max(0, sp) <= room;
+};
+
+/** Width a line may wrap in (layout units), or 0 when it cannot wrap. */
+export const wrapRoom = (line: PreparedLine): number => {
+  const text = line.event.fragments[0]?.text ?? '';
+  if (oneLine(line, text, [...text].length)) return 0;
+  return line.fullRect[2] - line.fullRect[0] - line.margins.l - line.margins.r;
+};
+
 /** Pure decision whether one event can be drawn by the canvas path, and how expensive it is as DOM. */
 export const analyzeLine = (line: PreparedLine): Complexity => {
   const no = (reason: string): Complexity => ({ eligible: false, reason, score: 0, animated: new Set() });
@@ -45,9 +86,17 @@ export const analyzeLine = (line: PreparedLine): Complexity => {
   if (frag.karaoke) return no('karaoke');
   if (line.stacks) return no('stacking');
   if (line.style.borderStyle === 3) return no('box');
-  if (/[\s⁠]/.test(frag.text) || frag.text.includes(SOFT_BREAK) || frag.text.length === 0) return no('whitespace');
-  const chars = [...frag.text];
-  if (chars.length > MAX_CHARS) return no('long');
+  if (/[\t\n\r\f\v\u2028\u2029⁠]/.test(frag.text) || frag.text.includes(SOFT_BREAK) || frag.text.length === 0) return no('whitespace');
+  let chars = 0;
+  for (const _ of frag.text) chars++;
+  // Spaces: one sprite holds the whole line as libass draws it when the line cannot wrap and has no space at either end (libass
+  // trims those for the alignment). A lyric line drawn by the DOM goes through the browser's own SVG filters, whose GPU programs it
+  // builds the first time each blur width shows, mid-playback (an Edge trace on an RTX 4060 laptop, 2026-12-30).
+  // A line that may wrap is one sprite of rows broken as libass breaks them (`canvas/wrap.ts`, the measured widths decide). Text
+  // with no space never wraps (libass breaks only at spaces), whatever its length.
+  const spaced = /[ \u00a0]/.test(frag.text);
+  if (spaced && frag.text !== frag.text.trim()) return no('whitespace');
+  if (chars > MAX_LINE_CHARS) return no('long');
   const animated = new Set<string>();
   for (const o of opsOf(line)) {
     const bad = badOp(o);

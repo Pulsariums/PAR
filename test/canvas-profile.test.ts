@@ -32,7 +32,7 @@ describe('canvas profiling', () => {
 
     layer.setProfiling(true);
     layer.draw(runs, [[sprite]], Infinity);
-    expect(layer.operationCounts()).toMatchObject({ drawImages: 1, drawOps: 2 });
+    expect(layer.operationCounts()).toMatchObject({ drawImages: 1, drawOps: 1 }); // a new canvas is empty: no clear before its first frame
     expect(layer.operationCounts().stateChanges).toBeGreaterThan(0);
 
     layer.setProfiling(false);
@@ -47,23 +47,26 @@ describe('canvas profiling', () => {
     } as unknown as CanvasRenderingContext2D;
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
     const layer = new CanvasLayer(new Overlay(document.body, 1));
+    const g = globalThis as { __PAR_NOWARM?: boolean };
+    g.__PAR_NOWARM = true; // the warm-up clears the first slot once; this counts the frames' clears only
     layer.resize({ width: 640, height: 360 }, 1);
+    delete g.__PAR_NOWARM;
     const runs = [{ layer: 0, index: 0, items: [item(0.6)] }];
     layer.draw(runs, [[sprite]], Infinity);
     expect(ctx.drawImage).toHaveBeenCalledTimes(1);
-    expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+    expect(ctx.clearRect).toHaveBeenCalledTimes(0); // a new canvas is empty
     // Same values through fresh item objects (what planLine produces every frame) and the same cached sprite object: nothing changed.
     layer.draw([{ layer: 0, index: 0, items: [{ ...item(0.6) }] }], [[sprite]], Infinity);
     expect(ctx.drawImage).toHaveBeenCalledTimes(1);
-    expect(ctx.clearRect).toHaveBeenCalledTimes(1);
+    expect(ctx.clearRect).toHaveBeenCalledTimes(0);
     // A changed alpha repaints; a stage resize wipes the canvas, so the next frame paints again even with identical inputs.
     layer.draw([{ layer: 0, index: 0, items: [item(0.7)] }], [[sprite]], Infinity);
     expect(ctx.drawImage).toHaveBeenCalledTimes(2);
     layer.draw([{ layer: 0, index: 0, items: [item(0.7)] }], [[sprite]], Infinity);
-    expect(ctx.clearRect).toHaveBeenCalledTimes(2);
+    expect(ctx.clearRect).toHaveBeenCalledTimes(1);
     layer.resize({ width: 320, height: 180 }, 1);
     layer.draw([{ layer: 0, index: 0, items: [item(0.7)] }], [[sprite]], Infinity);
-    expect(ctx.clearRect).toHaveBeenCalledTimes(3); // resize + the reopened slot's clear
+    expect(ctx.clearRect).toHaveBeenCalledTimes(1); // the resize emptied the canvas: no clear before the repaint
     expect(ctx.drawImage).toHaveBeenCalledTimes(3);
   });
 
@@ -79,7 +82,7 @@ describe('canvas profiling', () => {
     layer.draw([{ layer: 0, index: 0, items: [item(0.3), item(0.7)] }], [[sprite, sprite]]);
     expect(ctx.save).not.toHaveBeenCalled();
     expect(ctx.restore).not.toHaveBeenCalled();
-    expect(layer.operationCounts()).toEqual({ drawImages: 2, drawOps: 3, stateChanges: 5 });
+    expect(layer.operationCounts()).toEqual({ drawImages: 2, drawOps: 2, stateChanges: 4 }); // a new canvas needs no clear
 
     const clipped = { ...item(), clip: [{ d: '', evenodd: false, rect: [0, 0, 30, 40] as [number, number, number, number] }] };
     layer.draw([{ layer: 0, index: 0, items: [clipped] }], [[sprite]]);

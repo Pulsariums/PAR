@@ -44,7 +44,7 @@ PAR (Pulsar ASS Renderer) рисует субтитры Advanced SubStation Alph
 <summary><b>ES-модуль / сборщик</b></summary>
 
 ```sh
-npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.14/pulsar-ass-renderer-0.3.14.tgz
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.15/pulsar-ass-renderer-0.3.15.tgz
 ```
 
 ```js

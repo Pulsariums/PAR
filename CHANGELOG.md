@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-30
+
+### Changed
+- Yomi no Tsugai 15 on an RTX 4060 laptop (Edge, D3D11, the whole opening 1.5-85.3 s and the whole ending 1330-1391 s, Chrome trace): frames over 33 ms opening 29 -> 1-2 (longest 150 -> 39-50 ms, a full collection), ending 19 -> 0 (longest 218 -> 19-23 ms), two runs each. Mean difference from libass: opening 1.815 -> 1.827, ending 2.789 -> 2.741.
+- With WebGL2 every line the canvas can draw goes through the GPU batch, whatever the scene's load: the DOM's SVG filters and text made the browser build GPU programs the first time each kind showed, mid-playback (blur kernels, glyph masks, colour filters), and nothing outside the batch can build them ahead. The DOM path stays for what the canvas cannot draw and for browsers without WebGL2.
+- Lines that may wrap are one sprite of rows broken as libass breaks them (`wrap_lines_naive` and `wrap_lines_rebalance`, by measured widths, rows one cell apart and aligned in the block); lines with no space are one sprite at any length (libass never breaks them).
+- A full GPU batch draws what it holds onto its canvas and starts a new part in the same frame instead of sending the rest to the 2D canvas; with the batch, a line whose bitmap is not built yet waits a frame instead of being drawn as 2D text; uploads are sent at most once a frame; an empty 2D canvas is not cleared again.
+- The stage is sized before the first canvas line, so the GPU warm-up runs then and not in the first line's frames; lines without `\t` share one plan between the look-ahead and the draw.
+- Vector clips of `m` / `n` / `l` / `b` go from text to path without a command list (same paths on every clip of the script; the opening's allocations from clips 190 -> 84 MB).
+
+### Added
+- `getMetrics().render.offGpu` / `offGpuWhy`: lines drawn by the DOM although WebGL2 draws the canvas, by reason. CI plays a fixture in Chromium and Firefox and fails when it is not 0.
+
 ## [0.3.14] - 2026-12-29
 
 ### Changed

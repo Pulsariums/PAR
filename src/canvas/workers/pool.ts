@@ -127,6 +127,7 @@ export class SpritePool {
 
   /** The faces the page has loaded (fonts changed): workers drop the old set and get the families the next sprites need. */
   setFaces(faces: FaceInfo[]): void {
+    this.blobs.clear();
     this.book.set(faces);
     this.slots.forEach((s) => { if (s.ready) this.syncFaces(s); });
   }
@@ -134,10 +135,21 @@ export class SpritePool {
   private syncFaces(s: Slot): void {
     const want = this.book.wanted();
     const add: FaceData[] = [];
-    for (const [k, f] of want) if (!s.sent.has(k)) { add.push({ key: k, family: f.family, weight: f.weight, italic: f.italic, data: f.data.slice().buffer as ArrayBuffer, overrides: f.overrides }); s.sent.add(k); }
+    for (const [k, f] of want) if (!s.sent.has(k)) { add.push({ key: k, family: f.family, weight: f.weight, italic: f.italic, data: this.blobOf(f), overrides: f.overrides }); s.sent.add(k); }
     const remove = [...s.sent].filter((k) => !want.has(k));
     remove.forEach((k) => s.sent.delete(k));
-    if (add.length || remove.length) this.post(s, { op: 'fonts', add, remove }, add.map((a) => a.data));
+    if (add.length || remove.length) this.post(s, { op: 'fonts', add, remove });
+  }
+
+  /**
+   * One Blob per face for every worker. A copy of the font bytes per worker on the page thread (`slice` plus a transfer) was the top
+   * cost of the first frames of playback with 8 workers: 170 ms of a 1.5 s start of the Yomi no Tsugai 15 opening on an RTX 4060 laptop.
+   */
+  private readonly blobs = new Map<Uint8Array, Blob>();
+  private blobOf(f: FaceInfo): Blob {
+    let b = this.blobs.get(f.data);
+    if (!b) this.blobs.set(f.data, (b = new Blob([f.data as BlobPart])));
+    return b;
   }
 
   private post(s: Slot, m: ToSprite, transfer: Transferable[] = []): void {

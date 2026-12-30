@@ -40,6 +40,8 @@ export class PARRenderer extends FontApi {
   private layoutDirty = true;
   private forceNext = true;
   private lastMs = NaN;
+  /** The last presented frame lacked sprites (a partial frame): the same time is drawn again until it is whole. */
+  private lastPartial = false;
   private lastRaw = 0;
   private renderGeneration = 0;
   private destroyed = false;
@@ -338,7 +340,7 @@ export class PARRenderer extends FontApi {
     this.host.update(ms);
     const sourceUpdateMs = measuring ? performance.now() - sourceStart : 0;
     const forced = force || this.forceNext;
-    if (!forced && !retry && ms === this.lastMs) {
+    if (!forced && !retry && ms === this.lastMs && !this.lastPartial) {
       if (measuring) this.recordPrepareSkip(raw, ms, prepareStartedAt, relayoutMs, sourceUpdateMs, 'unchanged');
       return;
     }
@@ -376,7 +378,7 @@ export class PARRenderer extends FontApi {
       this.forceNext = false;
       return; // held: `onReady` draws it again; the previous picture stays
     }
-    [this.forceNext, this.lastMs] = [false, ms];
+    [this.forceNext, this.lastMs, this.lastPartial] = [false, ms, !complete];
   }
 
   private recordPrepareSkip(raw: number, ms: number, prepareStartedAt: number, relayoutMs: number, sourceUpdateMs: number, skipReason: 'unchanged' | 'fonts-blocked'): void {

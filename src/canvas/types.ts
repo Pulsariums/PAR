@@ -46,9 +46,17 @@ export interface SpriteSpec {
   animBlur?: boolean;
   /** Extra margin (layout units) around the whole bitmap: room for the widest blur tail the line can reach (`3 * sigmaMaxForClass`). */
   pad?: number;
+  /**
+   * The line wraps (libass smart wrapping): `room` = the line width the script allows (layout units), `style` = its `WrapStyle`,
+   * `ax` / `ay` = the event's alignment (rows are aligned in the block as libass aligns them, and the block keeps its anchor).
+   */
+  wrap?: Wrap;
   /** Cached stable string key of this spec. */
   key?: string;
 }
+
+/** How a wrapping line breaks into rows (see `SpriteSpec.wrap`). */
+export interface Wrap { room: number; style: number; ax: number; ay: number }
 
 /** What to draw for one event in one frame: pure data, no canvas objects. */
 export interface DrawItem {
@@ -114,6 +122,8 @@ export interface PathStats {
   compositeMs: number;
   /** Sprites the last frame drew through the GPU batch (0: the 2D path drew everything). */
   gpuDrawn: number;
+  offGpu: number;
+  offGpuWhy: Record<string, number>;
 }
 
 /** Opt-in counters for one canvas composition. These are absent from normal playback metrics. */

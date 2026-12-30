@@ -1,10 +1,10 @@
 import type { TextState } from '../anim/State';
 import { blurSigma } from '../render/blur';
 import { layering } from '../render/plates';
-import type { StyleEnv } from '../render/textCss';
+import { fontPx, xRatio, type StyleEnv } from '../render/textCss';
 
 import { colourCss, MIN_SIGMA_DEVICE, qSigma, qSize } from './quant';
-import type { PlateSpec, SpriteSpec } from './types';
+import type { PlateSpec, SpriteSpec, Wrap } from './types';
 
 /**
  * libass glyph fallback for a particle: when the resolved face maps none of the sprite's code points and one other loaded face maps
@@ -37,6 +37,9 @@ const fallbackFace = (text: string, env: StyleEnv, st: TextState): Face | null =
   return pick;
 };
 
+const SIZE_KEYS = ['fs', 'fscx', 'fscy'] as const;
+const EXACT_MIN_CHARS = 2;
+
 /** Counts of details this resolution left out (`CanvasStats.detailDropped`). */
 export interface Dropped { blur: number }
 
@@ -56,7 +59,7 @@ const ALPHA_OF = { c1: 'a1', c3: 'a3', c4: 'a4' } as const;
  */
 export const buildSpec = (
   text: string, plated: boolean, st: TextState, env: StyleEnv & { devScale?: number }, kerning: boolean,
-  animated: ReadonlySet<string>, dropped: Dropped, blurMax = 0,
+  animated: ReadonlySet<string>, dropped: Dropped, blurMax = 0, wrap?: Wrap,
 ): { spec: SpriteSpec; alpha: number; sigma: number; alphaKeys: AlphaKey[] } => {
   const f = env.devScale ?? 1;
   const font = fallbackFace(text, env, st) ?? env.fonts.resolve(st.fn, st.b, st.i);
@@ -95,10 +98,18 @@ export const buildSpec = (
     stroke: p.stroke ? col(p.sc ?? p.u) : null,
     shadow: p.shadow ? { dx: st.xshad * bs, dy: st.yshad * bs, colour: col(p.shadow) } : null,
   }));
+  // Size: the glyphs are rasterised at the size they are drawn (`\fs` x `\fscy`, `\fscx` as the horizontal ratio), as libass
+  // rasterises them, unless a `\t` animates the size: then a 6 % size class is shared between frames and rescaled at draw time.
+  // A rescaled bitmap moves every glyph of a long line by up to 3 % of its distance from the anchor and softens the strokes
+  // (Yomi no Tsugai 15 opening lyric line vs libass: mean error 9.9 rescaled, 6.1 exact).
+  // Short particles (one or two characters, the bulk of karaoke effects) keep the shared class: their rescale error stays under
+  // a pixel and sharing them keeps the sprite count down (exact sizes for every particle: 2339 -> 8620 sprites at 45 s).
+  const exactSize = text.length > EXACT_MIN_CHARS && !SIZE_KEYS.some((k) => animated.has(k));
   const spec: SpriteSpec = {
-    text, family: font.family, weight: font.weight, italic: font.italic, size: qSize(st.fs), ratio: font.ratio,
-    rx: 1, spacing: st.fsp, kerning, plates, scale: f,
+    text, family: font.family, weight: font.weight, italic: font.italic, size: exactSize ? fontPx(st) : qSize(st.fs), ratio: font.ratio,
+    rx: exactSize ? xRatio(st) : 1, spacing: exactSize ? (st.fsp * st.fscy) / 100 : st.fsp, kerning, plates, scale: f,
   };
+  if (wrap) spec.wrap = wrap;
   if (anim) {
     // Room for the widest tail the animation can reach (libass clamps `\blur` at BLUR_MAX, so this is bounded by the same figure
     // the baked path already carries for its largest class): three sigmas of the envelope maximum.

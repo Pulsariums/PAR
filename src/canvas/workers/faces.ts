@@ -25,6 +25,7 @@ export class FaceBook {
   /** A new set of faces (fonts changed): usage and exclusions start over. */
   set(faces: FaceInfo[]): void {
     this.faces = faces;
+    this.famOf.clear();
     this.used.clear();
     this.out.clear();
     this.bytes = 0;
@@ -32,10 +33,17 @@ export class FaceBook {
 
   private held(fam: string): FaceInfo[] { return this.faces.filter((f) => lc(f.family) === fam); }
 
-  /** The families of the spec the page holds as faces. */
+  /** The families of the spec the page holds as faces; asked for every sprite, so answered once per family string. */
+  private readonly famOf = new Map<string, string[]>();
   private families(spec: SpriteSpec): string[] {
-    const names = cssFamilies(spec.family).map(lc);
-    return names.filter((n, i) => names.indexOf(n) === i && this.faces.some((f) => lc(f.family) === n));
+    let r = this.famOf.get(spec.family);
+    if (!r) {
+      const held = new Set(this.faces.map((f) => lc(f.family)));
+      const names = cssFamilies(spec.family).map(lc);
+      r = names.filter((n, i) => names.indexOf(n) === i && held.has(n));
+      this.famOf.set(spec.family, r);
+    }
+    return r;
   }
 
   /** Registers the spec's families for shipping; false when one of them cannot be shipped (the spec stays on the main thread). `grew`: new faces to send. */

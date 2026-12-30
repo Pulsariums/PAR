@@ -224,6 +224,9 @@ export interface RenderMetrics {
   compositeMs: number;
   /** Sprites the last frame drew through the GPU (WebGL2) batch; 0 when the 2D canvas drew everything. */
   gpuDrawn: number;
+  /** Lines the DOM drew although WebGL2 draws the canvas (counted once per line since load), by reason: should stay 0. */
+  offGpu: number;
+  offGpuWhy: Record<string, number>;
   /** Blurs drawn sharp because the sigma is below ~0.35 device px (imperceptible, by rule; nothing else is ever left out for time). */
   detailDropped: number;
   skipped: number;

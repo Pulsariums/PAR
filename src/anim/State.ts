@@ -143,9 +143,10 @@ const applyTransition = (st: TextState, tr: Transition, k: number, env: FoldEnv)
 };
 
 /** Applies ordered ops to `st` in place (sets, `\r` resets, `\t` evaluated at `env.t`). */
-export const foldOps = (st: TextState, ops: StateOp[], env: FoldEnv): TextState => {
+export const foldOps = (st: TextState, ops: StateOp[], env: FoldEnv, from = 0): TextState => {
   let cur = st;
-  for (const op of ops) {
+  for (let i = from; i < ops.length; i++) {
+    const op = ops[i];
     if (op.type === 'set') applySet(cur, op);
     else if (op.type === 'r') cur = stateFromStyle(env.resetStyle(op.style));
     else cur = applyTransition(cur, op, transitionProgress(op, env.t, env.durationMs), env);

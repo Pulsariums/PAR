@@ -13,6 +13,8 @@ export interface Lines {
   /** How many lines start in (`aMs`, `bMs`] (counted, not prepared). */
   startCount?(aMs: number, bMs: number): number;
   covers: ((tMs: number) => boolean) | null;
+  /** Prepares lines starting in (`aMs`, `bMs`] until `untilMs` (see `Timeline.prepareAhead`); true when none is left unprepared. */
+  prepareAhead?(aMs: number, bMs: number, untilMs: number): boolean;
 }
 
 const CHUNK_MS = 500;
@@ -143,6 +145,9 @@ export class Expander {
       if (bounded()) return { more: true, blocked: false };
       const a = this.frontier, b = Math.min(a + CHUNK_MS, until);
       if (lines.covers && !lines.covers(b)) return { more: false, blocked: true };
+      // The chunk's lines are prepared against the slice's clock first: `startingIn` prepares whatever is left in one go, and a dense
+      // opening starts 1585 lines in 250 ms (a 44 ms look-ahead step on an RTX 4060 laptop, 2026-12-30).
+      if (lines.prepareAhead && !lines.prepareAhead(a, b, performance.now() + Math.max(0, left()))) return { more: true, blocked: false };
       // Survivors matter: staggered starts can form a dense scene, and animated survivors
       // need fresh variants as the rolling window advances (the sliver after `walked`, not the whole line again).
       this.pending = [...new Set([...lines.visibleAt(a), ...lines.startingIn(a, b)])];
