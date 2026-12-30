@@ -14,7 +14,9 @@ const srv = http.createServer((req, res) => {
   if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : 'text/plain' }); fs.createReadStream(f).pipe(res);
 }).listen(0);
-const browser = await pw[kind].launch(process.env.PW_EXE ? { executablePath: process.env.PW_EXE } : {});
+// Headless Firefox on a GPU-less runner turns WebGL off unless asked; its software WebGL2 then runs the same path.
+const prefs = kind === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'gfx.webrender.software': true } } : {};
+const browser = await pw[kind].launch({ ...prefs, ...(process.env.PW_EXE ? { executablePath: process.env.PW_EXE } : {}) });
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
