@@ -44,7 +44,7 @@ bir video adresiyle her etiketi denemek için [deneme alanını](https://pulsari
 <summary><b>ES modülü / paketleyici</b></summary>
 
 ```sh
-npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.15/pulsar-ass-renderer-0.3.15.tgz
+npm install https://github.com/Pulsariums/PAR/releases/download/v0.3.16/pulsar-ass-renderer-0.3.16.tgz
 ```
 
 ```js
