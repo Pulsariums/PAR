@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.16] - 2027-01-02
+
+### Changed
+- Dense clipped-strip scenes (S1B4 Revir: 3,919 rows / 1,309 unique strips per frame, 479.04-483.50 s) are coalesced in the source Worker into ~230 lines and drawn on one sibling canvas (exact homogeneous clip quads, z-order/SAT checks, opaque/static only, exact union rects or multi-contour quad masks). Per-frame strip canvas paint: 229 lines, 2.5-3.0 ms mean in Chromium; libass frame difference after the final bleed change: 10,736 px >15 at 479.08 (0.52%), 10,767 at 481.00, 112-frame foreground mask IoU 0.9971-0.9987.
+- Exact duplicate rows of opaque drawing-only lines (track copies) are dropped in AssIndex, keeping the last copy; per-row content hashes group duplicates without decoding every copy, and cached-batch reads are time-sliced and abortable so a seek cancels a stale worker read immediately.
+- WindowFeed: seek uses a small quick window and bounded forward slices, grows the quick window when the last read missed the playhead, and chains reads so a seek recovers in 7-10 frames (~0.3-0.4 s) with no gap afterwards. Playback on the dense scene: 0 late frames and 0 long tasks at 25 fps for 3/5/10/30 s, 3.55-3.0 ms mean render (p95 3.4-5.6 ms).
+- Strip canvas per-line geometry cache reuses projected polygons for consecutive identical transforms and clips; coalesced mask quads are drawn with a full layout-unit bleed so adjacent fills never composite through to the background (removes periodic vertical seam lines).
+- Site bench opens subtitles through the same windowed Worker source as the player instead of reading/parsing the whole file on the page thread; hashing and region analysis run in the analyze Worker; scripts over 32 MB use visibility-only analysis (46.7 s -> 0.56 s for 170 MB S1B4) and the libass comparison loads the file through a blob URL. Loading S1B4: 44.5 s -> 5.0 s, no multi-second main-thread freeze.
+
 ## [0.3.15] - 2026-12-30
 
 ### Changed
