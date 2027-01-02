@@ -20,7 +20,8 @@ import type { Overlay } from './Overlay';
  */
 
 const PERSPECTIVE = 312.5;
-const BLEED = 0.25;
+/** Layout-unit overlap of strip masks: AA edges of adjacent coalesced fills must sit inside the neighbour's solid interior. */
+const BLEED = 1.0;
 
 // Matrix scratch (16 numbers each). prepare() is synchronous and non-reentrant, so one set is enough.
 const M0 = new Float64Array(16), M1 = new Float64Array(16), M2 = new Float64Array(16), M3 = new Float64Array(16), M4 = new Float64Array(16);
@@ -485,8 +486,9 @@ export class StripCanvas {
       } else {
         const quads = p.maskQuads!;
         for (let q = 0; q < quads.length; q += 8) {
-          // A quarter-unit of overlap kills the canvas antialias seam between adjacent strips; the projected drawing
-          // polygon still bounds the result so the silhouette is exact.
+          // A full layout unit of overlap keeps each fill's antialiased edge over its neighbour's opaque interior, so
+          // adjacent strips never composite through to the background (the 0.25 bleed left periodic seam lines); the
+          // projected drawing polygon still bounds the result so the silhouette is exact.
           const qx0 = quads[q] - BLEED, qy0 = quads[q + 1] - BLEED;
           const qx1 = quads[q + 2] + BLEED, qy1 = quads[q + 3] - BLEED;
           const qx2 = quads[q + 4] + BLEED, qy2 = quads[q + 5] + BLEED;
