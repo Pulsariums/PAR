@@ -41,11 +41,26 @@ export class Analyzer {
     this.keys = new KeyRegistry(o.maxKeys ?? 400_000);
   }
 
+  addTimes(s: number, e: number): void {
+    this.events++;
+    if (e > this.endMs) this.endMs = e;
+    this.starts.add(Math.max(0, Math.floor(s / 1000)), 1);
+    if (e <= s) return;
+    const k0 = Math.max(0, Math.ceil((s * this.fps) / 1000)), k1 = Math.max(0, Math.ceil((e * this.fps) / 1000));
+    if (k1 > k0) { this.diff.add(k0, 1); this.diff.add(k1, -1); }
+  }
+
   add(ev: AssEvent): void {
     this.events++;
     const s = msOf(ev.start), e = msOf(ev.end);
     if (e > this.endMs) this.endMs = e;
     this.starts.add(Math.max(0, Math.floor(s / 1000)), 1);
+    if (this.o.visibleOnly) {
+      if (e <= s) return;
+      const k0 = Math.max(0, Math.ceil((s * this.fps) / 1000)), k1 = Math.max(0, Math.ceil((e * this.fps) / 1000));
+      if (k1 > k0) { this.diff.add(k0, 1); this.diff.add(k1, -1); }
+      return;
+    }
     const line = prepareLine(ev, this.styles, this.info);
     this.usage.add(ev, line.style);
     const c = analyzeLine(line);

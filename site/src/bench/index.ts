@@ -1,14 +1,15 @@
-import { parseScript, writtenPlayRes } from '../../../src/index';
+import { writtenPlayRes } from '../../../src/index';
 import { applyI18n, onLang, t } from '../i18n/i18n';
 import { humanBytes } from '../common/format';
 import { download } from '../common/download';
 import { copyText } from '../player/snippet';
 import { probeFps } from '../studio/fpsDetect';
+import { openSession } from '../studio/openSession';
 
 import type { FromAnalyzeWorker, ToAnalyzeWorker } from './analyze/protocol';
 import { driverGrab, tabGrabber, type Grabber } from './capture';
 import { isSoftwareGpu } from './env';
-import { fetchFile, fontBytes, kindOf, shortHash, videoUrl } from './files';
+import { fetchFile, fontBytes, kindOf, videoUrl } from './files';
 import { BENCH_HTML } from './markup';
 import { fmtTime, heavyRegions, parseRanges, parseTime, type Region } from './regions';
 import { renderRegions } from './regionsView';
@@ -137,7 +138,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
   };
   const syncRun = (): void => { $<HTMLButtonElement>('bRun').disabled = !inputs || !chosen.size || !!abort; $<HTMLButtonElement>('bPlay').disabled = !inputs || !!abort; fmtClock(); };
 
-  const analyze = (text: string, fps: number): Promise<Region[]> => new Promise((done) => {
+  const analyze = (blob: Blob, fps: number): Promise<{ regions: Region[]; sha: string }> => new Promise((done) => {
     analyzer ??= new Worker(new URL('./analyze/worker.ts', import.meta.url), { type: 'module' });
     const id = ++analyzeId;
     const w = analyzer;
@@ -148,10 +149,13 @@ export const initBench = (root: HTMLElement): BenchApi => {
       w.removeEventListener('message', onMsg);
       analysis = m.op === 'done' ? { text: m.text, report: m.report } : null;
       drawAnalysis();
-      done(m.op === 'done' ? heavyRegions(m.report.seconds, m.report.input.durationS) : []);
+      done({
+        regions: m.op === 'done' ? heavyRegions(m.report.seconds, m.report.input.durationS) : [],
+        sha: m.op === 'done' ? m.sha : '',
+      });
     };
     w.addEventListener('message', onMsg);
-    w.postMessage({ op: 'run', id, blob: new Blob([text]), kind: 'ass', fps, width: 0 } satisfies ToAnalyzeWorker);
+    w.postMessage({ op: 'run', id, blob, kind: 'ass', fps, width: 0 } satisfies ToAnalyzeWorker);
   });
 
   const drawAnalysis = (): void => {
@@ -166,7 +170,9 @@ export const initBench = (root: HTMLElement): BenchApi => {
   };
 
   let videoSrc: string | null = null;
+  let loadSeq = 0;
   const load = async (): Promise<void> => {
+    const seq = ++loadSeq;
     drawFiles();
     stopPreview();
     api.state = 'loading';
@@ -174,11 +180,19 @@ export const initBench = (root: HTMLElement): BenchApi => {
     fmtClock();
     ready = (async () => {
       if (videoSrc) { URL.revokeObjectURL(videoSrc); videoSrc = null; }
-      const text = files.sub ? await files.sub.text() : null;
-      const script = text ? parseScript(text) : null;
-      const written = script ? writtenPlayRes(script.info) : null;
+      // Same path as the player: the subtitle stays a Blob, indexed and windowed in the source Worker; the page thread
+      // never reads or parses the whole file (a 170 MB script froze the bench for seconds on every load and rebuild).
+      const session = files.sub
+        ? await openSession(files.sub, files.sub.name, {
+          onProgress: (done, total) => { if (seq === loadSeq) info(t('b.scan', { p: Math.round((done / Math.max(1, total)) * 100) })); },
+        })
+        : null;
+      if (seq !== loadSeq) { session?.source.close?.(); return; }
+      const subSource = session?.source ?? null;
+      const written = subSource ? writtenPlayRes(subSource.script.info) : null;
       if (useVideo()) {
         videoSrc = await videoUrl(files.video!, (p) => info(t('b.remux', { p: Math.round(p * 100) })));
+        if (seq !== loadSeq) { subSource?.close?.(); return; }
         stage.setVideo(videoSrc);
         if (stage.video.readyState < 1) await new Promise((r) => stage.video.addEventListener('loadedmetadata', r, { once: true }));
         stage.fps = (await probeFps(videoSrc)) ?? 23.976;
@@ -188,25 +202,30 @@ export const initBench = (root: HTMLElement): BenchApi => {
         stage.setVirtual({ width: w, height: h, fps: Number($<HTMLSelectElement>('bFps').value) });
       }
       const where = (): string => (stage.hasVideo ? t('b.videoFps', { fps: stage.fps }) : source === 'file' ? t('b.needVideo') : t('b.virtualOn', { w: stage.virtual.width, h: stage.virtual.height, fps: stage.fps }));
-      if (!text || !script) { inputs = null; analysis = null; drawAnalysis(); regions = []; chosen.clear(); info(where); drawRegions(); syncRun(); return; }
+      if (!subSource) { inputs = null; analysis = null; drawAnalysis(); regions = []; chosen.clear(); info(where); drawRegions(); syncRun(); return; }
       const fonts = await fontBytes(files.fonts);
-      const durationS = script.events.reduce((m, e) => Math.max(m, e.end), 0);
+      if (seq !== loadSeq) { subSource.close?.(); return; }
+      const durationS = subSource.duration;
       stage.setDuration(durationS);
       if (stage.hasVideo && stage.video.videoWidth) stage.setAspect(stage.video.videoWidth, stage.video.videoHeight);
       else stage.setAspect(stage.virtual.width, stage.virtual.height);
-      stage.setScript(text);
+      stage.setSource(subSource);
       stage.setFonts(fonts.map((f) => f.bytes));
       const par = await stage.rebuild(VARIANTS[0]!);
+      if (seq !== loadSeq) return;
       const report = await par.preflight();
+      if (seq !== loadSeq) return;
       const lay = par.getMetrics().layoutSize;
       const res = { width: lay.width, height: lay.height };
+      const analyzed = await analyze(files.sub!, stage.fps);
+      if (seq !== loadSeq) return;
       inputs = {
-        text, sha: await shortHash(text), fonts: fonts.map((f) => f.bytes), events: script.events.length, durationS, layout: [res.width, res.height],
+        blob: files.sub!, sha: analyzed.sha, fonts: fonts.map((f) => f.bytes), events: subSource.eventCount, durationS, layout: [res.width, res.height],
         video: stage.hasVideo ? { width: stage.video.videoWidth, height: stage.video.videoHeight } : null, missingFonts: report.missing.map((m) => m.name),
       };
       const inp = inputs;
       info(() => `${t('b.script', { events: inp.events.toLocaleString('en-US'), dur: fmtTime(durationS), w: res.width, h: res.height })} · ${where()} ${inp.missingFonts.length ? t('b.missing', { list: inp.missingFonts.join(', ') }) : t('b.allFonts')}`);
-      regions = [...regions.filter((r) => r.manual), ...await analyze(text, stage.fps)];
+      regions = [...regions.filter((r) => r.manual), ...analyzed.regions];
       chosen = new Set(regions.map((_, i) => i));
       drawRegions();
       syncRun();

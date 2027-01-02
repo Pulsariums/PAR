@@ -17,7 +17,7 @@ const HEAD = [
 ].join('\n');
 
 const build = (texts: string[]): { lines: PreparedLine[]; styles: ReturnType<typeof parseScript>['styles'] } => {
-  const events = texts.map((t, i) => `Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,${t}`).join('\n');
+  const events = texts.map((t) => `Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,${t}`).join('\n');
   const script = parseScript(HEAD + '\n' + events + '\n');
   return { lines: script.events.map((e: AssEvent) => prepareLine(e, script.styles, script.info)), styles: script.styles };
 };

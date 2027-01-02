@@ -1,5 +1,5 @@
 import { msOf } from '../core/time';
-import { V4P_EVENT_FORMAT, V4_EVENT_FORMAT, parseDialogue } from '../parser/EventParser';
+import { V4P_EVENT_FORMAT, V4_EVENT_FORMAT, parseDialogue, parseTimeRange } from '../parser/EventParser';
 import { parseScript } from '../parser/ScriptParser';
 import { parseFormat, splitKeyValue } from '../parser/sections';
 import type { SourceScript, SubtitleSource } from '../source/types';
@@ -38,7 +38,7 @@ export const readHead = (text: string): AssHead => {
     if (sec === 'fonts' || sec === 'graphics') continue;
     if (sec !== 'events') { keep.push(l); continue; }
     const kv = splitKeyValue(l.trimStart());
-    if (kv && kv[0].toLowerCase() === 'format' && format === null) format = kv[1];
+    if (kv && kv[0].toLowerCase() === 'format' && format === null) { format = kv[1]; break; }
   }
   const parsed = parseScript(keep.join('\n'));
   const ssa = /^v4\.00$/i.test(parsed.info.scriptType.trim());
@@ -59,6 +59,57 @@ export function* dialogues(text: string, fields: string[]): Generator<{ ev: AssE
     if (!kv) continue;
     const ev = parseDialogue(fields, kv[1], n++);
     if (typeof ev !== 'string') yield { ev, line: t };
+  }
+}
+
+/**
+ * Start/end milliseconds of standard `Layer, Start, End, ...` Dialogue lines without parsing the other fields or text.
+ * Used by the visibility-only analysis of huge scripts (the bench only needs the dense seconds; 642k parseDialogue calls
+ * cost seconds).
+ */
+export function* dialogueTimes(text: string): Generator<{ startMs: number; endMs: number }> {
+  let sec = '';
+  const key = 'dialogue';
+  const n = text.length;
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  while (i < n) {
+    let j = text.indexOf('\n', i);
+    if (j < 0) j = n;
+    let lineEnd = j;
+    if (lineEnd > i && text.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+    let p = i;
+    while (p < lineEnd && text.charCodeAt(p) <= 32) p++;
+    if (p < lineEnd) {
+      const c0 = text.charCodeAt(p);
+      if (c0 === 91 /* [ */) {
+        let e = lineEnd - 1;
+        while (e > p && text.charCodeAt(e) <= 32) e--;
+        if (text.charCodeAt(e) === 93 /* ] */) sec = text.slice(p + 1, e).trim().toLowerCase();
+      } else if (sec === 'events' && lineEnd - p >= 9) {
+        let ok = true;
+        for (let k = 0; k < 8; k++) if ((text.charCodeAt(p + k) | 32) !== key.charCodeAt(k)) { ok = false; break; }
+        if (ok) {
+          let q = p + 8;
+          while (q < lineEnd && text.charCodeAt(q) <= 32) q++;
+          if (text.charCodeAt(q) === 58) {
+            q++;
+            const a = text.indexOf(',', q);
+            if (a >= 0 && a < lineEnd) {
+              const b = text.indexOf(',', a + 1);
+              if (b >= 0 && b < lineEnd) {
+                const c = text.indexOf(',', b + 1);
+                if (c >= 0 && c <= lineEnd) {
+                  const start = parseTimeRange(text, a + 1, b);
+                  const end = parseTimeRange(text, b + 1, c);
+                  if (Number.isFinite(start) && Number.isFinite(end)) yield { startMs: Math.round(start * 1000), endMs: Math.round(end * 1000) };
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i = j + 1;
   }
 }
 

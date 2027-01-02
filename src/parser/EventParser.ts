@@ -147,7 +147,7 @@ const parseIntRange = (s: string, a: number, b: number): number => {
 };
 
 /** `parseTime` on a character range (no intermediate substring): H:MM:SS[.cc] / MM:SS / seconds. */
-const parseTimeRange = (s: string, a: number, b: number): number => {
+export const parseTimeRange = (s: string, a: number, b: number): number => {
   let i = a;
   while (i < b && s.charCodeAt(i) <= 32) i++;
   const vals = [0, 0, 0];

@@ -6,5 +6,5 @@ export type ToAnalyzeWorker =
 
 export type FromAnalyzeWorker =
   | { op: 'progress'; id: number; fraction: number }
-  | { op: 'done'; id: number; report: AnalyzeReport; text: string; ms: number }
+  | { op: 'done'; id: number; report: AnalyzeReport; text: string; sha: string; ms: number }
   | { op: 'error'; id: number; message: string; aborted: boolean };

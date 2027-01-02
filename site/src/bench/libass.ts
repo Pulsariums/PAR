@@ -11,18 +11,28 @@ const checksum = (d: ArrayLike<number>): number => {
  * download 1.5 MB of WebAssembly unless a comparison runs. Renders a time to RGBA at a given size, transparent where empty.
  */
 export class Libass {
-  private constructor(private readonly j: JASSUB, private readonly canvas: HTMLCanvasElement) {}
+  private constructor(private readonly j: JASSUB, private readonly canvas: HTMLCanvasElement, private readonly url: string | null) {}
 
-  static async open(script: string, fonts: readonly Uint8Array[]): Promise<Libass> {
+  /** The script is loaded by JASSUB's Worker from a blob URL when a file is given (a huge file never becomes one page string). */
+  static async open(script: string | Blob, fonts: readonly Uint8Array[]): Promise<Libass> {
     const { default: Jassub } = await import('jassub');
     const canvas = document.createElement('canvas');
     canvas.width = 2; canvas.height = 2;
     canvas.style.cssText = 'position:fixed;left:-10px;top:-10px;width:2px;height:2px;pointer-events:none';
     document.body.append(canvas);
-    const j = new Jassub({ canvas, subContent: script, queryFonts: false });
-    await j.ready;
-    if (fonts.length) await j.renderer.addFonts(fonts.map((f) => f.slice()));
-    return new Libass(j, canvas);
+    const url = typeof script === 'string' ? null : URL.createObjectURL(script);
+    const j = url !== null
+      ? new Jassub({ canvas, subUrl: url, queryFonts: false })
+      : new Jassub({ canvas, subContent: script as string, queryFonts: false });
+    try {
+      await j.ready;
+      if (fonts.length) await j.renderer.addFonts(fonts.map((f) => f.slice()));
+    } catch (e) {
+      if (url !== null) URL.revokeObjectURL(url);
+      canvas.remove();
+      throw e;
+    }
+    return new Libass(j, canvas, url);
   }
 
   private size = '';
@@ -52,6 +62,7 @@ export class Libass {
 
   async close(): Promise<void> {
     await this.j.destroy();
+    if (this.url !== null) URL.revokeObjectURL(this.url);
     this.canvas.remove();
   }
 }

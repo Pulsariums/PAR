@@ -2,7 +2,7 @@ import type { SubtitleSource } from '../source/types';
 
 import { Analyzer } from './Analyzer';
 import { Runs } from './runs';
-import { dialogues, readHead, windows } from './stream';
+import { dialogueTimes, dialogues, readHead, windows } from './stream';
 import type { AnalyzeOptions, AnalyzeReport } from './types';
 
 export { summaryText } from './text';
@@ -24,6 +24,18 @@ export const analyzeAss = async (text: string, opt: AnalyzeOptions = {}): Promis
   const an = new Analyzer(head.script.info, head.script.styles, opt);
   const runs = opt.chains === false ? null : new Runs();
   let n = 0;
+  if (opt.visibleOnly && head.fields[0] === 'layer' && head.fields[1] === 'start' && head.fields[2] === 'end') {
+    for (const { startMs, endMs } of dialogueTimes(text)) {
+      an.addTimes(startMs, endMs);
+      if (++n % 50000 === 0) {
+        if (opt.signal?.aborted) throw cancelled();
+        opt.onProgress?.(Math.min(0.99, n / Math.max(n, text.length / 250)));
+        await yieldNow();
+      }
+    }
+    opt.onProgress?.(1);
+    return an.report(text.length, null);
+  }
   for (const { ev, line } of dialogues(text, head.fields)) {
     an.add(ev);
     runs?.add(line);

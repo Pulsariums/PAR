@@ -13,7 +13,7 @@ import type { Variant } from './variants';
 
 /** What the page knows about the loaded files. */
 export interface Inputs {
-  text: string;
+  blob: Blob;
   sha: string;
   fonts: Uint8Array[];
   events: number;
@@ -117,7 +117,7 @@ export const runBench = async (stage: Stage, inputs: Inputs, cfg: RunConfig, hoo
     else {
       let lib: Libass | null = null;
       try {
-        lib = await Libass.open(inputs.text, inputs.fonts);
+        lib = await Libass.open(inputs.blob, inputs.fonts);
         await stage.rebuild(cfg.variants[0]!);
         stage.setBlank(true);
         for (const region of cfg.regions) {

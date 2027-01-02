@@ -1,4 +1,4 @@
-import { create, type FontSpec, type PARRenderer } from '../../../src/index';
+import { create, type FontSpec, type PARRenderer, type SubtitleSource } from '../../../src/index';
 import { drawCard } from '../player/testcard';
 
 import { VirtualClock } from './clock';
@@ -17,7 +17,9 @@ export class Stage {
   /** Frame rate PAR plans on: the video's (measured) or the virtual video's. */
   fps = 23.976;
   virtual: VirtualVideo = { width: 1920, height: 1080, fps: 23.976 };
-  private text = '';
+  private subtitle: SubtitleSource | null = null;
+  private owned: SubtitleSource | null = null;
+  private pendingClose: SubtitleSource | null = null;
   private fonts: FontSpec[] = [];
   private shownFrame = -1;
   /** Media time of the picture on screen now: the virtual frame drawn last, or the video's last presented frame. */
@@ -49,7 +51,31 @@ export class Stage {
   /** Duration of the subtitle's timeline, used for the virtual video and as a fallback while a video's own duration is unknown. */
   setDuration(seconds: number): void { this.fallbackDuration = Number.isFinite(seconds) && seconds > 0 ? seconds : 0; }
 
-  setScript(text: string): void { this.text = text; this.par?.setSubtitle(text); }
+  /**
+   * The subtitle is a windowed worker source, the same path the player uses; its file is never read or parsed on the
+   * page's thread. Each rebuild gets a facade whose `close` is a no-op so destroying the old renderer keeps the shared
+   * source open; Stage closes the real source once the replacement renderer is built.
+   */
+  setSource(source: SubtitleSource | null): void {
+    if (this.pendingClose) { this.pendingClose.close?.(); this.pendingClose = null; }
+    this.pendingClose = this.owned;
+    this.owned = source;
+    this.subtitle = source ? this.keepOpen(source) : null;
+  }
+  private keepOpen(source: SubtitleSource): SubtitleSource {
+    return {
+      kind: source.kind,
+      get script() { return source.script; },
+      get duration() { return source.duration; },
+      get eventCount() { return source.eventCount; },
+      ...(source.supportsCoalesce ? { supportsCoalesce: true } : {}),
+      readWindow: (t0, t1, signal, opts) => source.readWindow(t0, t1, signal, opts),
+      ...(source.prefetch ? { prefetch: (t0: number, t1: number) => source.prefetch!(t0, t1) } : {}),
+      ...(source.fontSection ? { fontSection: () => source.fontSection!() } : {}),
+      ...(source.stats ? { stats: () => source.stats!() } : {}),
+      close: () => undefined,
+    };
+  }
   setFonts(fonts: FontSpec[]): void { this.fonts = fonts; }
 
   setAspect(w: number, h: number): void { this.box.style.aspectRatio = `${w} / ${h}`; }
@@ -72,6 +98,7 @@ export class Stage {
   /** Destroys the renderer and makes a new one with the variant; resolves when the script's fonts are loaded. */
   async rebuild(variant: Variant): Promise<PARRenderer> {
     this.par?.destroy();
+    if (this.pendingClose) { this.pendingClose.close?.(); this.pendingClose = null; }
     const g = globalThis as { __PAR_GL?: boolean };
     if (variant.gl === undefined) delete g.__PAR_GL; else g.__PAR_GL = variant.gl;
     const par = create({
@@ -79,7 +106,7 @@ export class Stage {
       videoFps: this.fps, ...variant.options, fonts: this.fonts,
     });
     this.par = par;
-    if (this.text) par.setSubtitle(this.text);
+    if (this.subtitle) par.setSubtitle(this.subtitle);
     await par.ready;
     return par;
   }
@@ -116,5 +143,10 @@ export class Stage {
     this.raf = requestAnimationFrame(this.loop);
   };
 
-  destroy(): void { cancelAnimationFrame(this.raf); this.par?.destroy(); }
+  destroy(): void {
+    cancelAnimationFrame(this.raf);
+    this.par?.destroy();
+    this.pendingClose?.close?.(); this.pendingClose = null;
+    this.owned?.close?.(); this.owned = null;
+  }
 }

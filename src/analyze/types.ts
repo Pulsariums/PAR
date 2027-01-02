@@ -11,6 +11,8 @@ export interface AnalyzeOptions {
   maxKeys?: number;
   /** Most sprite keys listed (by first use) in the report (default 2,000, 0 = none). */
   listKeys?: number;
+  /** Count only when lines are visible (no per-line prepare/sprite planning): the bench only needs heavy seconds for huge inputs. */
+  visibleOnly?: boolean;
   /** Find runs of frame-by-frame events (text input only, default true). */
   chains?: boolean;
   signal?: AbortSignal;
