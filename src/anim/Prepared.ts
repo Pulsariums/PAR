@@ -37,6 +37,8 @@ export interface PreparedLine {
   moveParams?: Float32Array | null;
   /** Renderer memo slots (see `lineMemo.ts`). */
   memo?: LineMemo;
+  /** Optional precomputed state at t=0 shared by template lines (read-only; only set for single-fragment lines). */
+  zeroState?: TextState;
 }
 
 export const prepareLine = (ev: AssEvent, styles: Map<string, AssStyle>, info: ScriptInfo): PreparedLine => {
@@ -119,6 +121,23 @@ export const firstStateInto = (line: PreparedLine, t: number, styles: Map<string
   }
   assignState(out, pre.state as TextState);
   const r = foldOps(out, frag.ops, intoEnv, pre.from);
+  if (r !== out) assignState(out, r);
+  return out;
+};
+
+/**
+ * State of the first fragment at t=0 without the prefix memo: a one-shot key computation (a strip candidate is keyed
+ * once and then grouped) pays no copyState/findIndex memo it will never reuse.
+ */
+export const stateAtZeroInto = (line: PreparedLine, styles: Map<string, AssStyle>, out: TextState): TextState => {
+  intoLine = line;
+  intoStyles = styles;
+  intoEnv.t = 0;
+  intoEnv.durationMs = line.durationMs;
+  const frag = line.event.fragments[0];
+  if (!frag) return assignState(out, styleBase(line.style));
+  assignState(out, styleBase(line.style));
+  const r = foldOps(out, frag.ops, intoEnv, 0);
   if (r !== out) assignState(out, r);
   return out;
 };

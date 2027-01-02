@@ -22,6 +22,22 @@ const EMPTY: ClipShape = { d: 'M 0 0 Z', evenodd: false };
 
 const memo = new WeakMap<ClipSpec, ClipShape | null>();
 
+/** Path of exact convex quads (8 coordinates each, any winding normalized to positive so nonzero fill is the union). */
+const quadsPath = (q: ArrayLike<number>): string => {
+  let d = '';
+  for (let i = 0; i + 7 < q.length; i += 8) {
+    let area = 0;
+    for (let j = 0; j < 4; j++) {
+      const k = (j + 1) & 3;
+      area += q[i + j * 2] * q[i + k * 2 + 1] - q[i + k * 2] * q[i + j * 2 + 1];
+    }
+    d += area >= 0
+      ? `M ${f(q[i])} ${f(q[i + 1])} L ${f(q[i + 2])} ${f(q[i + 3])} L ${f(q[i + 4])} ${f(q[i + 5])} L ${f(q[i + 6])} ${f(q[i + 7])} Z `
+      : `M ${f(q[i])} ${f(q[i + 1])} L ${f(q[i + 6])} ${f(q[i + 7])} L ${f(q[i + 4])} ${f(q[i + 5])} L ${f(q[i + 2])} ${f(q[i + 3])} Z `;
+  }
+  return d.trimEnd();
+};
+
 /** `\clip` / `\iclip` => region (null = no clipping). Shared by the CSS and the canvas renderers; a spec's shape is computed once. */
 export const clipShape = (clip: ClipSpec | undefined): ClipShape | null => {
   if (!clip) return null;
@@ -48,6 +64,15 @@ const computeShape = (clip: ClipSpec): ClipShape | null => {
     }
     boxRect = [x1, y1, x2, y2];
     inner = `M ${f(x1)} ${f(y1)} H ${f(x2)} V ${f(y2)} H ${f(x1)} Z`;
+  } else if (clip.path) {
+    if (!clip.path) return clip.inverse ? null : EMPTY;
+    if (clip.inverse) return { d: `${OUTER} ${clip.path}`, evenodd: true };
+    return { d: clip.path, evenodd: false };
+  } else if (clip.quads) {
+    if (!clip.quads.length) return clip.inverse ? null : EMPTY;
+    const d = quadsPath(clip.quads);
+    if (clip.inverse) return { d: `${OUTER} ${d}`, evenodd: true };
+    return { d, evenodd: false };
   } else if (clip.drawing) {
     // m / n / l / b drawings (every clip of a typeset opening) go straight from text to path, allocating a fraction of the general parse.
     const fast = fastClip(clip.drawing, clip.scale ?? 1);

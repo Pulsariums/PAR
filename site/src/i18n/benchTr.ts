@@ -38,6 +38,7 @@ export const benchTr: Record<keyof typeof benchEn, string> = {
   'b.l.pending': 'bekleyen sprite',
   'b.l.sprite': 'sprite belleği',
   'b.l.heap': 'JS heap',
+  'b.seek': 'Sar',
   'b.analysis': 'Betik analizi',
   'b.g.frame': 'kare süresi (ms)',
   'b.g.heap': 'JS heap (MB)',

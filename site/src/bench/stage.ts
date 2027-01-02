@@ -25,6 +25,7 @@ export class Stage {
   private raf = 0;
   /** While a comparison captures PAR's pixels the picture behind it is black. */
   private blank = false;
+  private fallbackDuration = 0;
 
   constructor(readonly box: HTMLElement, readonly video: HTMLVideoElement, private readonly card: HTMLCanvasElement) {
     const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, m: { mediaTime: number }) => void) => number };
@@ -36,6 +37,17 @@ export class Stage {
   get hasVideo(): boolean { return !!this.video.getAttribute('src'); }
   get time(): number { return this.hasVideo ? this.video.currentTime : this.clock.time; }
   get playing(): boolean { return this.hasVideo ? !this.video.paused : this.clock.playing; }
+  /** Seconds on the timeline: the video's duration when known, else the duration set from the script. 0 when unknown. */
+  get duration(): number {
+    if (this.hasVideo) {
+      const d = this.video.duration;
+      if (Number.isFinite(d) && d > 0) return d;
+    }
+    return this.fallbackDuration;
+  }
+
+  /** Duration of the subtitle's timeline, used for the virtual video and as a fallback while a video's own duration is unknown. */
+  setDuration(seconds: number): void { this.fallbackDuration = Number.isFinite(seconds) && seconds > 0 ? seconds : 0; }
 
   setScript(text: string): void { this.text = text; this.par?.setSubtitle(text); }
   setFonts(fonts: FontSpec[]): void { this.fonts = fonts; }

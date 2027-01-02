@@ -38,6 +38,7 @@ export const benchRu: Record<keyof typeof benchEn, string> = {
   'b.l.pending': 'ждут спрайты',
   'b.l.sprite': 'память спрайтов',
   'b.l.heap': 'JS heap',
+  'b.seek': 'Перемотка',
   'b.analysis': 'Анализ скрипта',
   'b.g.frame': 'время кадра (мс)',
   'b.g.heap': 'JS heap (МБ)',

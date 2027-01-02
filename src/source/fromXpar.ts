@@ -43,7 +43,7 @@ const wrap = (file: XparFile, kind: string, meter: Meter, indexMs: number): Subt
   script: { info: file.script.info, styles: file.script.styles, warnings: file.script.warnings },
   duration: file.duration,
   eventCount: file.meta.dialogues,
-  readWindow: (t0, t1, signal) => meter.time(async () => filterWindow(await file.readWindow(t0, t1, signal), t0, t1)),
+  readWindow: (t0, t1, signal, opts) => meter.time(async () => filterWindow(await file.readWindow(t0, t1, signal), t0, t1, opts?.minStartMs)),
   fontSection: () => fontsOf(file),
   stats: () => ({ bytesRead: meter.bytesRead, decodeMs: meter.decodeMs, indexMs }),
 });

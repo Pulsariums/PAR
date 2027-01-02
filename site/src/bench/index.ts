@@ -55,6 +55,43 @@ export const initBench = (root: HTMLElement): BenchApi => {
   let preview: Sampler | null = null;
   const live = new LivePanel($('bLive'), () => stage.fps);
   const api: BenchApi = { state: 'idle', result: null, error: null, whenReady: () => ready, run: (c) => run(c), setBaseline: (j) => setBase(j) };
+  const seek = $<HTMLInputElement>('bSeek');
+  let scrubbing = false;
+  const duration = (): number => { const d = stage.duration; return Number.isFinite(d) && d > 0 ? d : 0; };
+
+  /** Shows the timeline time and duration; the slider follows playback unless the user is dragging it. */
+  const fmtClock = (): void => {
+    const d = duration();
+    const cur = d > 0 ? Math.min(Math.max(stage.time, 0), d) : 0;
+    $('bTime').textContent = fmtTime(cur);
+    $('bDur').textContent = d > 0 ? `/ ${fmtTime(d)}` : '';
+    seek.max = String(d > 0 ? d : 1);
+    seek.disabled = !(d > 0) || !!abort || api.state === 'loading';
+    if (!scrubbing) seek.value = String(cur);
+    seek.style.setProperty('--p', `${d > 0 ? (cur / d) * 100 : 0}%`);
+    seek.setAttribute('aria-valuetext', d > 0 ? `${fmtTime(cur)} / ${fmtTime(d)}` : fmtTime(cur));
+  };
+  /** Seeks the stage (virtual clock + render, or video currentTime) and moves the slider and time at once. */
+  const scrubTo = (t: number): void => {
+    const d = duration();
+    if (!(d > 0)) return;
+    const at = Math.min(Math.max(t, 0), d);
+    $('bTime').textContent = fmtTime(at);
+    seek.value = String(at);
+    seek.style.setProperty('--p', `${(at / d) * 100}%`);
+    seek.setAttribute('aria-valuetext', `${fmtTime(at)} / ${fmtTime(d)}`);
+    void stage.seek(at);
+  };
+  seek.addEventListener('input', () => {
+    if (seek.disabled) return;
+    scrubbing = true;
+    scrubTo(Number(seek.value));
+  });
+  const endScrub = (): void => { if (!scrubbing) return; scrubbing = false; fmtClock(); };
+  seek.addEventListener('change', endScrub);
+  seek.addEventListener('pointerup', endScrub);
+  seek.addEventListener('pointercancel', endScrub);
+  seek.addEventListener('blur', endScrub);
 
   try { const s = localStorage.getItem(BASE_KEY); if (s) { const v = JSON.parse(s) as unknown; if (isResult(v)) base = v; } } catch { /* no baseline */ }
 
@@ -98,7 +135,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
     });
     $('bRegHint').textContent = !inputs ? t('b.regNone') : regions.length ? '' : t('b.regEmpty');
   };
-  const syncRun = (): void => { $<HTMLButtonElement>('bRun').disabled = !inputs || !chosen.size || !!abort; $<HTMLButtonElement>('bPlay').disabled = !inputs || !!abort; };
+  const syncRun = (): void => { $<HTMLButtonElement>('bRun').disabled = !inputs || !chosen.size || !!abort; $<HTMLButtonElement>('bPlay').disabled = !inputs || !!abort; fmtClock(); };
 
   const analyze = (text: string, fps: number): Promise<Region[]> => new Promise((done) => {
     analyzer ??= new Worker(new URL('./analyze/worker.ts', import.meta.url), { type: 'module' });
@@ -133,6 +170,8 @@ export const initBench = (root: HTMLElement): BenchApi => {
     drawFiles();
     stopPreview();
     api.state = 'loading';
+    stage.setDuration(0);
+    fmtClock();
     ready = (async () => {
       if (videoSrc) { URL.revokeObjectURL(videoSrc); videoSrc = null; }
       const text = files.sub ? await files.sub.text() : null;
@@ -152,6 +191,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
       if (!text || !script) { inputs = null; analysis = null; drawAnalysis(); regions = []; chosen.clear(); info(where); drawRegions(); syncRun(); return; }
       const fonts = await fontBytes(files.fonts);
       const durationS = script.events.reduce((m, e) => Math.max(m, e.end), 0);
+      stage.setDuration(durationS);
       if (stage.hasVideo && stage.video.videoWidth) stage.setAspect(stage.video.videoWidth, stage.video.videoHeight);
       else stage.setAspect(stage.virtual.width, stage.virtual.height);
       stage.setScript(text);
@@ -170,7 +210,7 @@ export const initBench = (root: HTMLElement): BenchApi => {
       chosen = new Set(regions.map((_, i) => i));
       drawRegions();
       syncRun();
-    })().then(() => { api.state = 'idle'; }, (e: unknown) => { api.state = 'error'; api.error = String(e); info(t('b.err', { e: e instanceof Error ? e.message : String(e) })); });
+    })().then(() => { api.state = 'idle'; fmtClock(); }, (e: unknown) => { api.state = 'error'; api.error = String(e); info(t('b.err', { e: e instanceof Error ? e.message : String(e) })); });
     return ready;
   };
 
@@ -191,12 +231,13 @@ export const initBench = (root: HTMLElement): BenchApi => {
   });
 
   // ---- preview: play the picture with the live numbers, outside a run ----
-  const fmtClock = (): void => { $('bTime').textContent = fmtTime(stage.time); };
   const stopPreview = (): void => {
     if (!preview) return;
     preview.stop(); preview = null;
     stage.pause();
     $('bPlay').textContent = t('ctl.play');
+    scrubbing = false;
+    fmtClock();
   };
   $('bPlay').addEventListener('click', () => {
     if (abort || !stage.par) return;

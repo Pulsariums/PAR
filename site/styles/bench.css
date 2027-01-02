@@ -81,6 +81,10 @@
 .blive dt, .bkv dt { font-size: 11px; color: var(--muted); }
 .blive dd, .bkv dd { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
 .blive dd.bad { color: var(--bad); font-weight: 600; }
+.bscrub { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-width: 0; }
+.bseek { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.bseek:disabled { cursor: default; }
+.bdur { color: var(--muted); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { .blive-bar { grid-template-columns: auto minmax(0, 1fr); } .blive { grid-column: 1 / -1; } }
 
 .btable tbody tr { cursor: pointer; }

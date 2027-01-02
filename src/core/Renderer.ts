@@ -9,7 +9,7 @@ import type { PARMetrics, PAROptions, ResolvedOptions } from '../types/options';
 import type { ParsedScript } from '../types/script';
 
 import { FontApi } from './FontApi';
-import { FrameStats } from './FrameStats';
+import { FrameStats, LateFrameMeter } from './FrameStats';
 import { LoadMeter } from './LoadMeter';
 import { Stall } from './Stall';
 import { observeSize } from './observe';
@@ -45,8 +45,11 @@ export class PARRenderer extends FontApi {
   private lastRaw = 0;
   private renderGeneration = 0;
   private destroyed = false;
+  /** Non-reentrant draw guard: a source change fired from inside `host.update` must not redraw recursively. */
+  private drawing = false;
   private buffering = false;
   private readonly frames = new FrameStats();
+  private readonly late = new LateFrameMeter();
   private readonly diagnostics = new Diagnostics();
   private readonly logger = new RenderLogger();
   private lastVideoFrame: VideoFrameMetadata | undefined;
@@ -64,7 +67,10 @@ export class PARRenderer extends FontApi {
     });
     this.host = new ScriptHost({
       scene: () => this.scene, fonts: this.fonts, windowSeconds: () => this.opts.windowSeconds, timeMs: () => timeToMs(this.now() + this.opts.timeOffset, this.opts.videoFps), reset: () => this.resetMissing(),
-      changed: () => { this.diagnostics.clear(); this.logger.segment(); this.env = { ...this.env, styles: this.host.styles }; this.forceNext = true; this.draw(this.now(), false); },
+      changed: (redraw = true) => {
+        if (!redraw) return;
+        this.diagnostics.clear(); this.logger.segment(); this.env = { ...this.env, styles: this.host.styles }; this.forceNext = true; this.draw(this.now(), false);
+      },
       error: (e) => console.warn('PAR: subtitle source error', e),
     });
     this.mount();
@@ -147,6 +153,7 @@ export class PARRenderer extends FontApi {
     if (this.opts.warmRangeSeconds !== prev.warmRangeSeconds || this.opts.spriteCacheMB !== prev.spriteCacheMB) this.scene.setWarmRange(this.opts.warmRangeSeconds * 1000);
     if (this.opts.temperature !== prev.temperature) this.scene.setTemperature(this.opts.temperature);
     if (patch.subtitle !== undefined) this.setSubtitle(patch.subtitle);
+    if (this.opts.fps !== prev.fps || this.opts.videoFps !== prev.videoFps) this.late.clear();
     this.scheduler.configure(this.opts.fps, this.opts.video);
     this.syncLoop();
     this.configureFonts(this.opts);
@@ -214,7 +221,12 @@ export class PARRenderer extends FontApi {
   cancelPrepare(): void { this.prepareSeq++; }
 
   getMetrics(): PARMetrics {
-    return buildMetrics(this.geo, { time: this.lastMs / 1000, activeLines: this.scene.activeCount, running: this.scheduler.isRunning, render: renderMetrics({ ...this.scene.renderStats, stalls: this.stall.stalls, stallMs: this.stall.stallMs }, this.opts.renderMode, this.frames.snapshot()) });
+    return buildMetrics(this.geo, {
+      time: this.lastMs / 1000, activeLines: this.scene.activeCount, running: this.scheduler.isRunning,
+      render: renderMetrics({ ...this.scene.renderStats, stalls: this.stall.stalls, stallMs: this.stall.stallMs }, this.opts.renderMode, this.frames.snapshot(), {
+        late: this.late.snapshot(), loadLate: this.load.late(),
+      }),
+    });
   }
 
   /** Removes the overlay, listeners and loop; the instance is dead afterwards. */
@@ -287,6 +299,7 @@ export class PARRenderer extends FontApi {
     this.diagnostics.clear();
     this.scheduler.stop();
     this.load.stop();
+    this.late.clear();
     this.stall.dispose();
     this.teardown.forEach((undo) => undo());
     this.teardown = [];
@@ -324,10 +337,27 @@ export class PARRenderer extends FontApi {
   }
 
   private draw(raw: number, force: boolean, retry = false, videoFrame?: VideoFrameMetadata): void {
+    if (this.destroyed) return;
+    if (this.drawing) {
+      // A source change inside this draw (an eviction or a arriving window) asks for a redraw; the outer draw is about to
+      // render the updated scene anyway. Running a nested draw doubled every eviction frame.
+      this.forceNext = true;
+      return;
+    }
+    this.drawing = true;
+    try {
+      this.drawInner(raw, force, retry, videoFrame);
+    } finally {
+      this.drawing = false;
+    }
+  }
+
+  private drawInner(raw: number, force: boolean, retry = false, videoFrame?: VideoFrameMetadata): void {
     const measuring = this.diagnostics.active;
     const prepareStartedAt = measuring ? performance.now() : 0;
     const generation = ++this.renderGeneration;
     if (this.destroyed || !Number.isFinite(raw)) return;
+    const drawStart = performance.now();
     const ms = timeToMs(raw + this.opts.timeOffset, this.opts.videoFps);
     if (this.fonts.blocking) {
       if (measuring) this.recordPrepareSkip(raw, ms, prepareStartedAt, 0, 0, 'fonts-blocked');
@@ -362,6 +392,7 @@ export class PARRenderer extends FontApi {
     const policy = presentationHold && !this.scene.stuck ? 'hold' : 'partial';
     const renderStart = measuring ? performance.now() : 0;
     this.frames.time(() => { complete = this.scene.render(ms, this.env, forced, policy, generation, raw); });
+    this.recordFrameTime(drawStart, performance.now(), raw);
     if (this.diagnostics.active) {
       const sample = this.scene.diagnostics;
       const completedAt = performance.now();
@@ -369,7 +400,7 @@ export class PARRenderer extends FontApi {
         prepareStartedAt, completedAt, prepareMs: renderStart - prepareStartedAt, relayoutMs, sourceUpdateMs, sourceReady,
         sourceLoading: source!.loading, windowRange: source!.windowRange, windowApplyTotalMs: source!.windowApplyTotalMs,
         windowPrepareTotalMs: source!.windowPrepareTotalMs, sceneRendered: true,
-        rendererSubmitted: complete && sourceReady && sample.visible.length > 0 && (this.scene.renderStats.domLines > 0 || this.scene.renderStats.canvas.drawn > 0),
+        rendererSubmitted: complete && sourceReady && sample.visible.length > 0 && (this.scene.renderStats.domLines > 0 || this.scene.renderStats.stripLines > 0 || this.scene.renderStats.canvas.drawn > 0),
         renderMs: completedAt - renderStart, videoFrame: videoFrame ? { ...videoFrame } : undefined });
     }
     if (running && this.opts.video && this.scene.buffers) this.stall.consider(this.scene.deficit(ms));
@@ -379,6 +410,19 @@ export class PARRenderer extends FontApi {
       return; // held: `onReady` draws it again; the previous picture stays
     }
     [this.forceNext, this.lastMs, this.lastPartial] = [false, ms, !complete];
+  }
+
+  /** Target frame interval (ms): source video rate, numeric render rate, measured display frame, else 60 Hz. */
+  private frameBudgetMs(): number {
+    if (this.opts.videoFps && this.opts.videoFps > 0) return 1000 / this.opts.videoFps;
+    if (typeof this.opts.fps === 'number' && this.opts.fps > 0) return 1000 / this.opts.fps;
+    const display = this.load.frame;
+    return display > 0 ? display : 1000 / 60;
+  }
+
+  private recordFrameTime(start: number, end: number, raw: number): void {
+    const rate = this.opts.video?.playbackRate;
+    this.late.record(start, end, raw * 1000, this.frameBudgetMs(), rate && rate > 0 ? rate : 1);
   }
 
   private recordPrepareSkip(raw: number, ms: number, prepareStartedAt: number, relayoutMs: number, sourceUpdateMs: number, skipReason: 'unchanged' | 'fonts-blocked'): void {

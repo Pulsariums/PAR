@@ -12,7 +12,7 @@ export const fromAssText = (text: string): SubtitleSource => {
     script: { info: parsed.info, styles: parsed.styles, warnings: parsed.warnings },
     duration: parsed.events.reduce((m, e) => Math.max(m, e.end), 0),
     eventCount: parsed.events.length,
-    readWindow: async (t0, t1) => filterWindow(parsed.events, t0, t1),
+    readWindow: async (t0, t1, _signal, opts) => filterWindow(parsed.events, t0, t1, opts?.minStartMs),
     fontSection: async () => extractFontSection(text),
     stats: () => ({ bytesRead: bytes, decodeMs: 0 }),
   };

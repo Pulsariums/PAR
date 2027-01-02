@@ -34,10 +34,25 @@ export class Scheduler {
   private last = -Infinity;
   private fps: FpsOption = 'auto';
   private video: VideoWithVfc | null = null;
+  private errorLogged = false;
+  /** Bumped on start/stop so a callback queued before the change can never render or schedule again. */
+  private generation = 0;
 
   constructor(private readonly cb: FrameCallback) {}
 
   setMetadataCapture(enabled: boolean): void { this.captureMetadata = enabled; }
+
+  /** Runs the frame callback; a throwing callback is reported once and never stops the loop. */
+  private emit(mediaTime: number | null, metadata?: VideoFrameMetadata): void {
+    try {
+      this.cb(mediaTime, metadata);
+    } catch (e) {
+      if (!this.errorLogged) {
+        this.errorLogged = true;
+        try { console.error('PAR: frame callback failed', e); } catch { /* no console */ }
+      }
+    }
+  }
 
   configure(fps: FpsOption, video: HTMLVideoElement | null): void {
     this.fps = fps;
@@ -54,27 +69,29 @@ export class Scheduler {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.generation++;
     this.last = -Infinity;
-    this.schedule();
+    this.schedule(this.generation);
   }
 
   stop(): void {
     this.running = false;
+    this.generation++;
     if (this.rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.rafId);
     if (this.vfcId && this.video?.cancelVideoFrameCallback) this.video.cancelVideoFrameCallback(this.vfcId);
     this.rafId = 0;
     this.vfcId = 0;
   }
 
-  private schedule(): void {
-    if (!this.running) return;
+  private schedule(gen: number): void {
+    if (!this.running || gen !== this.generation) return;
     const v = this.video;
     if (this.fps === 'auto' && v && typeof v.requestVideoFrameCallback === 'function') {
       this.vfcId = v.requestVideoFrameCallback((now, meta) => {
         this.vfcId = 0;
-        if (!this.running) return;
+        if (!this.running || gen !== this.generation) return;
         if (this.captureMetadata) {
-          this.cb(meta.mediaTime, {
+          this.emit(meta.mediaTime, {
             now,
             mediaTime: meta.mediaTime,
             ...(meta.expectedDisplayTime === undefined ? {} : { expectedDisplayTime: meta.expectedDisplayTime }),
@@ -82,26 +99,26 @@ export class Scheduler {
             ...(meta.presentedFrames === undefined ? {} : { presentedFrames: meta.presentedFrames }),
             ...(meta.processingDuration === undefined ? {} : { processingDuration: meta.processingDuration }),
           });
-        } else this.cb(meta.mediaTime);
-        this.schedule();
+        } else this.emit(meta.mediaTime);
+        if (this.running && gen === this.generation) this.schedule(gen);
       });
       return;
     }
     if (typeof requestAnimationFrame !== 'function') return;
     this.rafId = requestAnimationFrame((now) => {
       this.rafId = 0;
-      if (!this.running) return;
-      if (this.fps === 'auto') this.cb(null);
+      if (!this.running || gen !== this.generation) return;
+      if (this.fps === 'auto') this.emit(null);
       else {
         const interval = 1000 / this.fps;
         const elapsed = now - this.last;
         if (elapsed >= interval - 0.5) {
           // Keep the phase so the average rate matches the target on any refresh rate.
           this.last = elapsed > interval * 4 ? now : now - (elapsed % interval);
-          this.cb(null);
+          this.emit(null);
         }
       }
-      this.schedule();
+      if (this.running && gen === this.generation) this.schedule(gen);
     });
   }
 }

@@ -1,4 +1,8 @@
+import { coalesceStripLines, stripClipQuad } from '../core/coalesce';
+import { msOf } from '../core/time';
 import { XparError } from '../format/errors';
+import { eventToWire, type WireAssEvent } from '../parser/EventParser';
+import { prepareWindowLines } from '../anim/prepareStrips';
 import { openSource } from './open';
 import type { FromWorker, ToWorker } from './protocol';
 import type { SubtitleSource } from './types';
@@ -33,8 +37,57 @@ export const attachSourceHost = (scope: HostScope): void => {
     } else if (m.op === 'read' && source) {
       const ac = new AbortController();
       aborts.set(m.id, ac);
-      source.readWindow(m.t0, m.t1, ac.signal).then((events) => {
-        if (!ac.signal.aborted) scope.postMessage({ op: 'window', id: m.id, events, stats: stats() });
+      const opts = { skipLazy: true, dedupeOpaqueDrawings: true, ...(m.minStartMs !== undefined ? { minStartMs: m.minStartMs } : {}) };
+      source.readWindow(m.t0, m.t1, ac.signal, opts).then((events) => {
+        if (ac.signal.aborted) return;
+        const out = m.minStartMs === undefined ? events : events.filter((e) => msOf(e.start) >= m.minStartMs!);
+        let wire: WireAssEvent[];
+        // Coalescing only pays off for dense frame-by-frame drawing windows; an ordinary window stays a raw wire copy.
+        let denseStrips = false;
+        if (m.coalesce && out.length >= 64) {
+          for (let i = 0; i < out.length; i++) {
+            const t = out[i].text;
+            if (t.includes('\\clip') && t.includes('\\p')) { denseStrips = true; break; }
+          }
+        }
+        if (m.coalesce && denseStrips) {
+          // Do the expensive tag parsing + strip coalescing on the worker thread; only the merged DOM lines cross back.
+          const styles = source!.script.styles;
+          const info = source!.script.info;
+          const prepared = prepareWindowLines(out, styles, info);
+          const merged = coalesceStripLines(prepared, styles);
+          wire = merged.map((l) => {
+            const w = eventToWire(l.event);
+            if (l.event.id.startsWith('coalesced:')) {
+              const clip = l.event.lineTags.clip;
+              const vclip = l.event.lineTags.vclip;
+              // The synthetic line overrides the clip; its original clip tag in the text is dead weight on the wire.
+              w.text = w.text.replace(/\\(?:i?clip)\([^)]*\)/g, '');
+              if (clip?.rect) w.clip = clip.rect;
+              else if (vclip?.quads) w.quads = Float32Array.from(vclip.quads);
+              else if (vclip?.drawing) w.vclip = vclip.drawing;
+            } else {
+              // Single (unmerged) strips keep their original id; carry the exact quad so the strip canvas can draw them too.
+              const quad = stripClipQuad(l);
+              if (quad) w.quads = Float32Array.from(quad);
+            }
+            return w;
+          });
+        } else {
+          wire = out.map(eventToWire);
+        }
+        // Large windows (thousands of coalesced lines) arrive as several small messages: one multi-megabyte structured
+        // clone blocks the main thread for tens of milliseconds, while small chunks each cost a few.
+        const CHUNK = 128;
+        if (wire.length > CHUNK) {
+          for (let i = 0; i < wire.length; i += CHUNK) {
+            const events = wire.slice(i, i + CHUNK);
+            if (i + CHUNK < wire.length) scope.postMessage({ op: 'windowChunk', id: m.id, events });
+            else scope.postMessage({ op: 'window', id: m.id, events, stats: stats() });
+          }
+        } else {
+          scope.postMessage({ op: 'window', id: m.id, events: wire, stats: stats() });
+        }
       }, (e) => { if (!ac.signal.aborted) fail(m.id, e); }).finally(() => aborts.delete(m.id));
     } else if (m.op === 'warm' && source) void source.readWindow(m.t0, m.t1).catch(() => undefined);
     else if (m.op === 'fonts' && source) {

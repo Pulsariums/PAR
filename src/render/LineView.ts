@@ -59,16 +59,37 @@ interface Plate {
 }
 
 /**
+ * Structural key of a LineView: enough to rebuild its DOM without changing nodes. Two lines with the same key can share
+ * a view through `LineView.rebind` (or `LineViewPool`); content, clip, transforms, plates and styles are all updated.
+ */
+export const lineViewShape = (line: PreparedLine): string => {
+  const frags = line.event.fragments;
+  let key = `${line.plated ? 'p' : 'a'}|${line.event.lineTags.vclip ? 'v' : '-'}|${frags.length}`;
+  for (let i = 0; i < frags.length; i++) {
+    const f = frags[i];
+    key += f.drawingScale > 0 ? 'D' : f.karaoke?.type === 'kf' ? 'K' : 'T';
+  }
+  return key;
+};
+
+/**
  * DOM of one visible event, built once when it becomes visible:
  * root (rect clip, fade, z-order) > [vector clip wrapper] > layer (rotation/shear around the origin) > plate boxes (anchor, x-scale,
  * wrap) > fragments. Most events have one plate; events with a border and blur or a translucent
  * fill have three (shadow, outline, fill: one full copy of the text each, see `render/plates.ts`).
+ *
+ * `rebind(line)` reuses the same nodes for another line of the same `lineViewShape` (pooled views avoid node creation and
+ * deletion when lines churn every frame); `LineViewPool` manages the idle views.
  */
 export class LineView {
   readonly root: HTMLDivElement;
   private readonly layer: CssWriter;
   private readonly plates: Plate[];
   private readonly rootW: CssWriter;
+  private readonly vclipWrap: HTMLDivElement | null;
+  private readonly vclipW: CssWriter | null = null;
+  private readonly shapeKey: string;
+  private _line: PreparedLine;
   private defs: SVGElement | null = null;
   private staticClip: string | null = null;
   private applied = false;
@@ -76,45 +97,94 @@ export class LineView {
   /** Collision shift in layout px (unpositioned lines only). */
   shiftY = 0;
 
-  constructor(readonly line: PreparedLine) {
+  constructor(line: PreparedLine) {
+    this._line = line;
+    this.shapeKey = lineViewShape(line);
     const abs = { position: 'absolute', left: '0px', top: '0px', width: '0px', height: '0px' };
     this.root = div('par-line', abs);
     this.root.dataset.parId = line.event.id;
     this.root.style.setProperty('z-index', String(line.event.layer));
     const layerEl = div('par-layer', abs);
-    const ax = alignX(line.an);
-    const ay = alignY(line.an);
     const roles: readonly Role[] = line.plated ? PLATE_ROLES : ['all'];
     this.plates = roles.map((role) => {
-      const boxEl = div('par-box', {
-        position: 'absolute',
-        width: 'max-content',
-        'font-size': '0px',
-        'line-height': '0px',
-        'white-space': line.wrapStyle === 2 ? 'pre' : 'pre-wrap',
-        // libass breaks lines only at U+0020 and never inside a word (a too-long word overflows).
-        'overflow-wrap': 'normal',
-        'word-break': 'keep-all',
-        'font-kerning': line.kerning ? 'auto' : 'none',
-        'text-wrap': line.wrapStyle === 0 || line.wrapStyle === 3 ? 'balance' : 'wrap',
-        'text-align': ax === 0 ? 'left' : ax === 1 ? 'right' : 'center',
-        'transform-origin': `${ax * 100}% ${ay * 100}%`,
-      });
+      const boxEl = div('par-box', { position: 'absolute' });
       const frags = line.event.fragments.map((f) => new FragmentView(f, line.wrapStyle, role, () => this.defsEl()));
       for (const f of frags) boxEl.appendChild(f.el);
       layerEl.appendChild(boxEl);
-      return { box: new CssWriter(boxEl), frags };
+      const plate: Plate = { box: new CssWriter(boxEl), frags };
+      this.applyPlateStatic(plate, line);
+      return plate;
     });
     const vclip = line.event.lineTags.vclip;
     if (vclip) {
       // A vector clip applies together with a rect clip (libass), so it gets its own un-rotated wrapper.
       const wrap = div('par-vclip', abs);
-      wrap.style.setProperty('clip-path', clipPathCss(vclip));
+      this.vclipW = new CssWriter(wrap);
+      this.vclipW.prop('clip-path', clipPathCss(vclip));
       wrap.appendChild(layerEl);
       this.root.appendChild(wrap);
-    } else this.root.appendChild(layerEl);
+      this.vclipWrap = wrap;
+    } else {
+      this.root.appendChild(layerEl);
+      this.vclipWrap = null;
+    }
     this.rootW = new CssWriter(this.root);
     this.layer = new CssWriter(layerEl);
+  }
+
+  /** The line this view currently renders. */
+  get line(): PreparedLine { return this._line; }
+
+  /** Structural key shared by every line this view can render without rebuilding its DOM. */
+  get shape(): string { return this.shapeKey; }
+
+  canRebind(line: PreparedLine): boolean { return lineViewShape(line) === this.shapeKey; }
+
+  /**
+   * Reuses this view's DOM for `line`. Returns false (leaving the view untouched) when the line has another structural
+   * shape. Every per-line cache (applied/static clip/collision shift, fragment styles, fallback runs, filters, drawing
+   * paths, defs) is reset; call `update()` afterwards so the new line's styles are written.
+   */
+  rebind(line: PreparedLine): boolean {
+    if (!this.canRebind(line)) return false;
+    this._line = line;
+    this.applied = false;
+    this.staticClip = null;
+    this.rx = 1;
+    this.shiftY = 0;
+    // Only touch the attribute when it really changes; data-* mutations invalidate the subtree's style in Blink. Coalesced
+    // synthetic ids change every frame, so the existing attribute is kept (their original events are not addressable by id).
+    if (!line.event.id.startsWith('coalesced:') && this.root.dataset.parId !== line.event.id) this.root.dataset.parId = line.event.id;
+    this.rootW.prop('z-index', String(line.event.layer));
+    if (this.defs) {
+      // Drop the old line's filter defs with their <svg>; filters are created again only when the new line needs them.
+      (this.defs.parentNode as Element | null)?.remove();
+      this.defs = null;
+    }
+    const frags = line.event.fragments;
+    for (const p of this.plates) {
+      this.applyPlateStatic(p, line);
+      for (let i = 0; i < p.frags.length; i++) p.frags[i].rebind(frags[i], line.wrapStyle);
+    }
+    return true;
+  }
+
+  private applyPlateStatic(p: Plate, line: PreparedLine): void {
+    const ax = alignX(line.an);
+    const ay = alignY(line.an);
+    p.box.set({
+      width: 'max-content',
+      'font-size': '0px',
+      'line-height': '0px',
+      'white-space': line.wrapStyle === 2 ? 'pre' : 'pre-wrap',
+      // libass breaks lines only at U+0020 and never inside a word (a too-long word overflows).
+      'overflow-wrap': 'normal',
+      'word-break': 'keep-all',
+      'font-kerning': line.kerning ? 'auto' : 'none',
+      'text-wrap': line.wrapStyle === 0 || line.wrapStyle === 3 ? 'balance' : 'wrap',
+      'text-align': ax === 0 ? 'left' : ax === 1 ? 'right' : 'center',
+      'transform-origin': `${ax * 100}% ${ay * 100}%`,
+    });
   }
 
   /** Hidden `<defs>` of this line (carve filters), created on first use. */
@@ -147,15 +217,22 @@ export class LineView {
     const anchor = this.anchorAt(t, env.layout, env.bottomInset ?? env.layout.bottomInset ?? 0);
     const rx = xRatio(base);
     this.rx = rx;
+    // Coalesced synthetic lines change their anchor every frame; moving it into `transform` keeps left/top static so the
+    // per-line box is not relaid out each frame (translations commute, so the matrix is identical). Ordinary lines keep
+    // left/top as before (existing DOM contract/tests read them).
+    const synthetic = line.event.id.startsWith('coalesced:');
     const boxCss = {
-      left: `${r3(anchor[0])}px`,
-      top: `${r3(anchor[1])}px`,
+      left: synthetic ? '0px' : `${r3(anchor[0])}px`,
+      top: synthetic ? '0px' : `${r3(anchor[1])}px`,
       'max-width': `${r3(maxTextWidth(line.margins, env.layout) / (rx > 0 ? rx : 1))}px`,
       // libass wraps at the margin width but never squeezes what cannot break (a drawing, one long word): the line is as wide as its
       // ink and the alignment uses that width. Without this the box clamps to max-width and an5 centres a wide drawing off by the margins.
       'min-width': 'min-content',
-      transform: boxTransformCss(line.an, rx, base.fax, base.fay),
+      transform: synthetic
+        ? `translate(${r3(anchor[0])}px, ${r3(anchor[1])}px) ${boxTransformCss(line.an, rx, base.fax, base.fay)}`
+        : boxTransformCss(line.an, rx, base.fax, base.fay),
     };
+    if (this.vclipWrap) this.vclipW!.prop('clip-path', clipPathCss(line.event.lineTags.vclip));
     for (const p of this.plates) {
       p.frags.forEach((f, i) => f.apply(states[i], phases[i], env, base));
       p.box.set(boxCss);
@@ -200,5 +277,49 @@ export class LineView {
 
   destroy(): void {
     this.root.remove();
+  }
+}
+
+/**
+ * Reuses LineView instances (and their DOM subtrees and FragmentViews) by structural shape. A view handed back with
+ * `release` is detached from the DOM and handed to the next `acquire` of the same shape, rebound to the new line.
+ */
+export class LineViewPool {
+  private readonly idle = new Map<string, LineView[]>();
+  private idleCount = 0;
+
+  constructor(private readonly maxIdle = 512) {}
+
+  /** Idle detached views kept for reuse. */
+  get size(): number { return this.idleCount; }
+
+  acquire(line: PreparedLine): LineView {
+    const key = lineViewShape(line);
+    const bucket = this.idle.get(key);
+    if (bucket && bucket.length > 0) {
+      const view = bucket.pop()!;
+      this.idleCount--;
+      if (bucket.length === 0) this.idle.delete(key);
+      view.rebind(line);
+      return view;
+    }
+    return new LineView(line);
+  }
+
+  /** Detaches a view and keeps it for a later `acquire` (drops it when the pool is full). */
+  release(view: LineView): void {
+    view.root.remove();
+    if (this.idleCount >= this.maxIdle) return;
+    const key = view.shape;
+    let bucket = this.idle.get(key);
+    if (!bucket) this.idle.set(key, bucket = []);
+    bucket.push(view);
+    this.idleCount++;
+  }
+
+  clear(): void {
+    for (const bucket of this.idle.values()) for (const view of bucket) view.root.remove();
+    this.idle.clear();
+    this.idleCount = 0;
   }
 }

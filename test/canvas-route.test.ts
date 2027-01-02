@@ -51,6 +51,47 @@ describe('canvas routing', () => {
   });
 });
 
+describe('drawing lines stay out of the canvas path early', () => {
+  const mixed = (plain: number, drawings: number, plainTag = '\\pos(5,5)\\blur2') => {
+    const body = Array.from({ length: plain }, (_v, i) => `Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\an5${plainTag}}${String.fromCharCode(65 + (i % 26))}\n`).join('')
+      + Array.from({ length: drawings }, (i) => `Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\an5\\pos(10,10)\\p1}m 0 0 l 10 0 10 10 0 10 ${i}\n`).join('');
+    const sc = parseScript(HEAD + body);
+    return sc.events.map((e) => prepareLine(e, sc.styles, sc.info));
+  };
+
+  it('routes drawing lines to DOM without touching eligibility memo or load, preserving offGpuWhy', () => {
+    vi.stubGlobal('OffscreenCanvas', FakeCanvas);
+    const visible = mixed(3, 4, '\\pos(5,5)\\frx30'); // plain lines are ineligible (3D rotation), drawings are DOM too
+    const p = path('auto');
+    const layer = (p as unknown as { layer: { gl: unknown } }).layer;
+    layer.gl = { lost: false }; // WebGL2 batch present: non-canvas lines are counted by reason
+    const routed = p.route(visible, 1000);
+    expect(routed).toEqual([false, false, false, false, false, false, false]);
+    expect(p.stats().offGpu).toBe(7);
+    expect(p.stats().offGpuWhy.drawing).toBe(4);
+    expect(p.stats().offGpuWhy['tag frx']).toBe(3);
+    // drawing lines skipped analyzeLine/lineMemo entirely
+    for (const l of visible.slice(3)) expect(l.memo ?? undefined).toBeUndefined();
+    // the same visible lines routed again keep their decision and are not counted again
+    expect(p.route(visible, 1100)).toEqual(routed);
+    expect(p.stats().offGpu).toBe(7);
+    expect(p.stats().offGpuWhy.drawing).toBe(4);
+  });
+
+  it('does not let drawing lines change the load threshold for qualifying lines', () => {
+    vi.stubGlobal('OffscreenCanvas', FakeCanvas);
+    const p = path('auto');
+    const below = mixed(AUTO_LOAD - 1, 6);
+    expect(p.route(below, 0).some(Boolean)).toBe(false);
+    const p2 = path('auto');
+    const at = mixed(AUTO_LOAD, 6);
+    expect(p2.route(at, 0).slice(0, AUTO_LOAD).every(Boolean)).toBe(true);
+    expect(p2.route(at, 0).slice(AUTO_LOAD).some(Boolean)).toBe(false);
+    const p3 = path('canvas');
+    expect(p3.route(mixed(1, 3), 0)).toEqual([true, false, false, false]);
+  });
+});
+
 describe('sprite cache and the first render', () => {
   const env = (devScale: number) => ({ layout: { width: 640, height: 360 }, devScale } as never);
   const sprite = { canvas: { width: 1, height: 1 }, w: 1, h: 1, boxW: 1, ox: 0, oy: 0, bytes: 10 };

@@ -1,9 +1,12 @@
 import { evalStates, type PreparedLine } from '../anim/Prepared';
+import { isDrawingOnlyText } from '../parser/drawingText';
 import { findStyle } from '../parser/StyleParser';
 import { findBlockOpen, unescapeText } from '../parser/textBlocks';
 import type { AssEvent, AssStyle } from '../types/script';
 
 import { cleanName, normalizeName } from './resolver';
+
+export { isDrawingOnlyText };
 
 export interface FontUse {
   /** First spelling in the script (without `@`). */
@@ -88,7 +91,7 @@ const LOOK_TAG = /\\(?:fn|r|[bip]-?\d)/;
  * tag that changes the font, the look or starts a drawing is drawn in its style's font and look, so only its plain text is read;
  * the others are folded exactly as `collectUsage` folds them. Same result, a fraction of the work on 100 000-line typeset files.
  */
-export const scanUsage = (events: readonly AssEvent[], styles: Map<string, AssStyle>): Map<string, FontUse> => {
+export const scanUsage = (events: Iterable<AssEvent>, styles: Map<string, AssStyle>): Map<string, FontUse> => {
   const out = new Map<string, FontUse>();
   const add = (fn: string, b: number, i: boolean, style: string, index: number, text: string): void => {
     const key = normalizeName(fn);
@@ -101,6 +104,7 @@ export const scanUsage = (events: readonly AssEvent[], styles: Map<string, AssSt
   };
   for (const ev of events) {
     const style = findStyle(styles, ev.style);
+    if (ev.text.includes('\\p') && isDrawingOnlyText(ev.text)) continue;
     if (LOOK_TAG.test(ev.text)) {
       if (!ev.fragments.some((f) => f.drawingScale === 0 && f.text.trim() !== '')) continue;
       const states = evalStates({ event: ev, style, durationMs: Math.max(0, Math.round((ev.end - ev.start) * 1000)) } as PreparedLine, 0, styles);

@@ -31,6 +31,14 @@ export interface Complexity {
 
 const opsOf = (line: PreparedLine): StateOp[] => line.event.fragments.flatMap((f) => f.ops);
 
+const NO_ANIMATED: ReadonlySet<string> = new Set();
+
+/** Single drawing fragment: never eligible for the canvas path (the first eligibility branch, needed before any state work). */
+export const isDrawingLine = (line: PreparedLine): boolean => {
+  const f = line.event.fragments;
+  return f.length === 1 && f[0].drawingScale > 0;
+};
+
 const badOp = (o: StateOp): string => {
   if (o.type === 'r') return 'reset';
   if (o.type === 'set') return badSet(o);
@@ -78,7 +86,7 @@ export const wrapRoom = (line: PreparedLine): number => {
 
 /** Pure decision whether one event can be drawn by the canvas path, and how expensive it is as DOM. */
 export const analyzeLine = (line: PreparedLine): Complexity => {
-  const no = (reason: string): Complexity => ({ eligible: false, reason, score: 0, animated: new Set() });
+  const no = (reason: string): Complexity => ({ eligible: false, reason, score: 0, animated: NO_ANIMATED });
   const f = line.event.fragments;
   if (f.length !== 1) return no('fragments');
   const frag = f[0];

@@ -19,17 +19,19 @@ const KEEP_BEHIND_MS = 5_000;
 const KEEP_AHEAD_MS = 600_000;
 /** Most lines `prepareAhead` prepares past the playhead. */
 const AHEAD_LINES = 3000;
+/** Window updates prepare this many added lines near the playhead synchronously; the rest are prepared lazily on first query. */
+const WINDOW_SYNC_PREPARE = 128;
 
 export class Timeline {
   /** Prepared lines by sorted position; a lazy timeline fills them on first use. */
-  private readonly lines: (PreparedLine | undefined)[];
-  private readonly events: readonly AssEvent[];
-  private readonly prep: ((e: AssEvent) => PreparedLine) | null;
-  private readonly starts: number[];
-  private readonly ends: number[];
-  private readonly maxDuration: number;
+  private lines: (PreparedLine | undefined)[];
+  private events: AssEvent[];
+  private prep: ((e: AssEvent) => PreparedLine) | null;
+  private starts: number[];
+  private ends: number[];
+  private maxDuration: number;
   /** Sorted positions of lines longer than `LONG_MS` (checked on every query, not reached by the backward scan). */
-  private readonly long: number[];
+  private long: number[];
   private lastT = -1;
   private lastOut: PreparedLine[] = [];
   /** Positions a lazy timeline has prepared, and the count at which the next sweep runs. */
@@ -71,6 +73,110 @@ export class Timeline {
     this.ends = ends;
     this.maxDuration = maxDuration;
     this.long = long;
+  }
+
+  /**
+   * Incremental window update: drops `removed` event indexes, merges `added` events in start order (existing prepared
+   * lines keep their identity), and leaves the rest lazy. Returns the lines prepared synchronously near `focusMs`.
+   */
+  merge(
+    added: Iterable<AssEvent>,
+    removed: readonly number[],
+    prep: (e: AssEvent) => PreparedLine,
+    opts: { focusMs?: number; syncLimit?: number } = {},
+  ): PreparedLine[] {
+    const add: AssEvent[] = [];
+    for (const e of added) add.push(e);
+    const addEntries = add.map((e) => ({ e, s: msOf(e.start), end: msOf(e.end) }));
+    addEntries.sort((a, b) => a.s - b.s || a.e.index - b.e.index);
+    const addedIds = addEntries.length ? new Set<number>() : null;
+    for (const ent of addEntries) addedIds!.add(ent.e.index);
+    const removedSet = removed.length ? new Set(removed) : null;
+
+    const syncLimit = Math.max(0, opts.syncLimit ?? WINDOW_SYNC_PREPARE);
+    const fresh: PreparedLine[] = [];
+    const preparedAt = new Map<number, PreparedLine>();
+    if (addEntries.length && syncLimit > 0) {
+      const focus = opts.focusMs ?? 0;
+      let from = 0;
+      if (addEntries.length > syncLimit) {
+        let lo = 0;
+        let hi = addEntries.length;
+        while (lo < hi) {
+          const m = (lo + hi) >> 1;
+          if (addEntries[m].s < focus) lo = m + 1;
+          else hi = m;
+        }
+        from = Math.max(0, Math.min(addEntries.length - syncLimit, lo - (syncLimit >> 1)));
+      }
+      const to = Math.min(addEntries.length, from + syncLimit);
+      for (let k = from; k < to; k++) {
+        const line = prep(addEntries[k].e);
+        preparedAt.set(k, line);
+        fresh.push(line);
+      }
+    }
+
+    const oldEvents = this.events;
+    const oldLines = this.lines;
+    const oldStarts = this.starts;
+    const oldEnds = this.ends;
+    const n0 = oldEvents.length;
+    const events: AssEvent[] = [];
+    const lines: (PreparedLine | undefined)[] = [];
+    const starts: number[] = [];
+    const ends: number[] = [];
+    const long: number[] = [];
+    let maxDuration = 0;
+    const push = (ev: AssEvent, s: number, en: number, line: PreparedLine | undefined): void => {
+      const pos = events.length;
+      events.push(ev);
+      lines.push(line);
+      starts.push(s);
+      ends.push(en);
+      const dur = en - s;
+      if (dur > LONG_MS) long.push(pos);
+      else if (dur > maxDuration) maxDuration = dur;
+    };
+    let i = 0;
+    let a = 0;
+    while (i < n0 || a < addEntries.length) {
+      while (i < n0 && ((removedSet?.has(oldEvents[i].index) ?? false) || (addedIds?.has(oldEvents[i].index) ?? false))) i++;
+      if (a >= addEntries.length) {
+        if (i >= n0) break;
+        push(oldEvents[i], oldStarts[i], oldEnds[i], oldLines[i]);
+        i++;
+        continue;
+      }
+      const ent = addEntries[a];
+      if (i >= n0) {
+        push(ent.e, ent.s, ent.end, preparedAt.get(a));
+        a++;
+        continue;
+      }
+      const oe = oldEvents[i];
+      if (oldStarts[i] < ent.s || (oldStarts[i] === ent.s && oe.index < ent.e.index)) {
+        push(oe, oldStarts[i], oldEnds[i], oldLines[i]);
+        i++;
+      } else {
+        push(ent.e, ent.s, ent.end, preparedAt.get(a));
+        a++;
+      }
+    }
+    this.events = events;
+    this.lines = lines;
+    this.starts = starts;
+    this.ends = ends;
+    this.long = long;
+    this.maxDuration = maxDuration;
+    this.prep = prep;
+    this.lastT = -1;
+    this.lastOut = [];
+    this.made = [];
+    this.sweepAt = KEEP_LINES;
+    this.askedLo = Infinity;
+    this.askedHi = -Infinity;
+    return fresh;
   }
 
   /**
@@ -188,6 +294,27 @@ export class Timeline {
       this.at(i);
     }
     return true;
+  }
+
+  /** Prepares every unprepared line starting in (`aMs`, `bMs`] until the clock passes `untilMs` (no per-call line cap). */
+  prepareRange(aMs: number, bMs: number, untilMs: number): boolean {
+    if (!this.prep) return true;
+    this.sweep(aMs, bMs);
+    const i0 = this.upper(aMs), e = this.upper(bMs);
+    for (let i = i0; i < e; i++) {
+      if (this.lines[i]) continue;
+      if (performance.now() >= untilMs) return false;
+      this.at(i);
+    }
+    return true;
+  }
+
+  /** True when a lazy timeline still has unprepared lines starting in (`aMs`, `bMs`] (beyond `prepareAhead`'s per-call cap). */
+  hasUnprepared(aMs: number, bMs: number): boolean {
+    if (!this.prep) return false;
+    const i0 = this.upper(aMs), e = this.upper(bMs);
+    for (let i = i0; i < e; i++) if (!this.lines[i]) return true;
+    return false;
   }
 
   /** Lines starting in (`aMs`, `bMs`], in start order (what is about to appear). */

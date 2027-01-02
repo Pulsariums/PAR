@@ -28,7 +28,7 @@ const fromCues = (kind: string, events: AssEvent[], bytes: number): SubtitleSour
   script: baseScript(),
   duration: events.reduce((m, e) => Math.max(m, e.end), 0),
   eventCount: events.length,
-  readWindow: async (t0, t1) => filterWindow(events, t0, t1),
+  readWindow: async (t0, t1, _signal, opts) => filterWindow(events, t0, t1, opts?.minStartMs),
   fontSection: async () => null,
   stats: () => ({ bytesRead: bytes, decodeMs: 0 }),
 });

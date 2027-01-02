@@ -37,6 +37,7 @@ export const benchEn = {
   'b.l.pending': 'sprites waiting',
   'b.l.sprite': 'sprite memory',
   'b.l.heap': 'JS heap',
+  'b.seek': 'Seek',
   'b.analysis': 'Script analysis',
   'b.g.frame': 'frame time (ms)',
   'b.g.heap': 'JS heap (MB)',

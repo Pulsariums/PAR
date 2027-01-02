@@ -70,19 +70,39 @@ export class Overlay {
    * that quadratic.
    */
   insert(el: HTMLElement, layer: number, index: number): void {
-    el.dataset.parLayer = String(layer);
-    el.dataset.parIndex = String(index);
     const key = layer * 2 ** 31 + index;
     this.order.set(el, key);
+    if (el.parentNode === this.stage) return;
+    this.stage.appendChild(el);
+  }
+
+  /** Adds a line root to the stage without ordering it yet (see `syncOrder`). */
+  attach(el: HTMLElement): void {
+    if (el.parentNode !== this.stage) this.stage.appendChild(el);
+  }
+
+  /**
+   * Orders the stage to exactly `items` (paint order) in one pass. A frame whose roots are already in that order does no
+   * DOM mutation at all; reordering one by one with binary insert while the order keys change also corrupted the search
+   * (mixed old/new keys moved every line each frame and forced a full layout).
+   */
+  syncOrder(items: readonly { el: HTMLElement; layer: number; index: number }[]): void {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      this.order.set(it.el, it.layer * 2 ** 31 + it.index);
+    }
     const kids = this.stage.children;
-    const keyOf = (c: Element): number => {
-      let k = this.order.get(c);
-      if (k === undefined) { const h = c as HTMLElement; k = Number(h.dataset.parLayer) * 2 ** 31 + Number(h.dataset.parIndex); this.order.set(c, k); }
-      return k;
-    };
-    let lo = 0, hi = kids.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (keyOf(kids[mid]) > key) hi = mid; else lo = mid + 1; }
-    if (lo < kids.length) this.stage.insertBefore(el, kids[lo]); else this.stage.appendChild(el);
+    let same = kids.length === items.length;
+    if (same) {
+      for (let i = 0; i < items.length; i++) if (kids[i] !== items[i].el) { same = false; break; }
+    }
+    if (same) return;
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i].el;
+      const current = this.stage.children[i] ?? null;
+      if (current !== el) this.stage.insertBefore(el, current);
+    }
+    while (this.stage.children.length > items.length) this.stage.lastElementChild?.remove();
   }
 
   destroy(): void {

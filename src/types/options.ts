@@ -188,6 +188,8 @@ export interface RenderMetrics {
   canvasSupported: boolean;
   domLines: number;
   canvasLines: number;
+  /** Lines filled by the coalesced strip canvas in the last frame. */
+  stripLines?: number;
   canvasRuns: number;
   runsMerged: number;
   /** Canvas items drawn in the last frame and the device pixels their rectangles covered (megapixels). */
@@ -231,4 +233,17 @@ export interface RenderMetrics {
   detailDropped: number;
   skipped: number;
   frameMs: { p50: number; p95: number; samples: number };
+  /** Rolling window of rendered frames (wall clock): frames completed later than half / a full target budget after their media time. */
+  lateFrames: number;
+  late1Frames: number;
+  /** Worst wall-clock lateness in the window (ms, 0 when no frame was late). */
+  maxLateMs: number;
+  /** Wall gap between consecutive rendered frame starts (ms). */
+  frameGap: { p50: number; p95: number; samples: number };
+  /** Whole draw duration from entry to the end of scene rendering (ms): relayout, source update and scene render. */
+  drawMs: { p50: number; p95: number; max: number; samples: number };
+  /** Target frame interval used for lateness (ms; 0 before the first measured frame): videoFps, numeric fps, measured display frame or 60 Hz. */
+  frameBudgetMs: number;
+  /** `LoadMeter.late()`: share (0..1) of the most recent display frames that came late while playing; 0 until the baseline is known. */
+  loadLate: number;
 }

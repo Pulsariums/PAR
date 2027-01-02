@@ -97,6 +97,10 @@ export interface ClipSpec {
   rect?: [number, number, number, number];
   /** Vector clip: ASS drawing commands with `scale` (`\clip(2, m ...)`). */
   drawing?: string;
+  /** Prebuilt SVG path (layout coordinates) for a synthetic multi-contour mask; avoids re-parsing `drawing`. */
+  path?: string;
+  /** Exact convex quads (8 numbers each, layout coordinates) behind a synthetic multi-contour mask, for direct canvas clipping. */
+  quads?: number[] | Float32Array;
   scale?: number;
 }
 

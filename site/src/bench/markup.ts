@@ -44,6 +44,10 @@ export const BENCH_HTML = `
       <button type="button" class="btn sm" id="bPlay" data-i18n="ctl.play"></button>
       <span class="mono" id="bTime">0:00</span>
       <dl class="blive" id="bLive">${LIVE.map((k) => `<div><dt data-i18n="b.l.${k}"></dt><dd class="mono" data-live="${k}">–</dd></div>`).join('')}</dl>
+      <div class="bscrub">
+        <input class="bseek" id="bSeek" type="range" min="0" max="1" step="0.01" value="0" disabled data-i18n-attr="aria-label:b.seek,title:b.seek" />
+        <span class="mono bdur" id="bDur">/ 0:00</span>
+      </div>
     </div>
     <p class="hint" id="bEnv"></p>
   </section>

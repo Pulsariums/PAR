@@ -1,331 +1,28 @@
-import { lineMemo } from '../anim/lineMemo';
-import { evalStates, prepareLine, type PreparedLine } from '../anim/Prepared';
+import { evalStates, firstStateInto, prepareLine, type PreparedLine } from '../anim/Prepared';
 import { collisionShift, type Placed } from '../layout/Collision';
 import { inflate, stackDirection } from '../layout/Stacking';
 import { CanvasPath, type Policy } from '../canvas/CanvasPath';
 import type { SpriteWorkers } from '../canvas/workers/size';
 import type { CanvasStats, RenderMode } from '../canvas/types';
 import type { FaceInfo } from '../canvas/workers/pool';
-import { LineView, type LineEnv } from '../render/LineView';
+import { LineView, LineViewPool, lineViewShape, type LineEnv } from '../render/LineView';
 import type { Overlay } from '../render/Overlay';
-import type { AssEvent, AssStyle, DrawCommand, ParsedScript } from '../types/script';
+import { StripCanvas } from '../render/stripCanvas';
+import type { AssEvent, ParsedScript } from '../types/script';
 
 import { Lookahead } from './Lookahead';
 import { LAZY_PREPARE_LINES, Timeline } from './Timeline';
 import { RenderLogger, type SceneDiagnosticsSample } from './Diagnostics';
 import type { CanvasMarkerOutcome } from '../canvas/CanvasLayer';
-import { parseDrawing, rectOfDrawing } from '../parser/DrawingParser';
-import { msOf } from './time';
 
 export const MAX_DOM_BUDGET = 256;
+/** Synchronous `prepareLine` budget per window update; the rest of the window is prepared between frames. */
+const WINDOW_SYNC_PREPARE = 24;
+const prepState = {} as never;
 
-interface StripClip {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  isVertical: boolean;
-}
+import { coalesceStripLines } from './coalesce';
 
-
-function extractRectFromDrawing(cmds: DrawCommand[]): [number, number, number, number] | null {
-  const r = rectOfDrawing(cmds);
-  if (r) return r;
-  const pts: Array<[number, number]> = [];
-  for (let i = 0; i < cmds.length; i++) {
-    const c = cmds[i];
-    if (i === 0 ? c.cmd !== 'm' : c.cmd !== 'l') return null;
-    if (c.pts.length !== 1) return null;
-    pts.push(c.pts[0]);
-  }
-  if (pts.length === 5 && Math.abs(pts[4][0] - pts[0][0]) < 0.05 && Math.abs(pts[4][1] - pts[0][1]) < 0.05) {
-    pts.pop();
-  }
-  if (pts.length !== 4) return null;
-  const isH = (p1: [number, number], p2: [number, number]) => Math.abs(p1[1] - p2[1]) < 0.05;
-  const isV = (p1: [number, number], p2: [number, number]) => Math.abs(p1[0] - p2[0]) < 0.05;
-  const ok = (
-    (isH(pts[0], pts[1]) && isV(pts[1], pts[2]) && isH(pts[2], pts[3]) && isV(pts[3], pts[0])) ||
-    (isV(pts[0], pts[1]) && isH(pts[1], pts[2]) && isV(pts[2], pts[3]) && isH(pts[3], pts[0]))
-  );
-  if (!ok) return null;
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-}
-
-function extractStripClip(line: PreparedLine): StripClip | null {
-  if (line.clipTransitions.length > 0) return null;
-
-  const clip = line.event.lineTags.clip;
-  if (clip && !clip.inverse && clip.rect) {
-    const [rx1, ry1, rx2, ry2] = clip.rect;
-    const x1 = Math.min(rx1, rx2);
-    const y1 = Math.min(ry1, ry2);
-    const x2 = Math.max(rx1, rx2);
-    const y2 = Math.max(ry1, ry2);
-    const w = x2 - x1;
-    const h = y2 - y1;
-    if (w <= 0 || h <= 0) return null;
-    if (w <= 1.05 || h <= 1.05) {
-      return { x1, y1, x2, y2, isVertical: w <= 1.05 || w <= h };
-    }
-  }
-
-  const vclip = line.event.lineTags.vclip;
-  if (vclip && !vclip.inverse && vclip.drawing) {
-    const cmds = parseDrawing(vclip.drawing);
-    const r = extractRectFromDrawing(cmds);
-    if (r) {
-      const k = (vclip.scale ?? 1) > 1 ? Math.pow(2, (vclip.scale ?? 1) - 1) : 1;
-      const x1 = Math.min(r[0], r[2]) / k;
-      const y1 = Math.min(r[1], r[3]) / k;
-      const x2 = Math.max(r[0], r[2]) / k;
-      const y2 = Math.max(r[1], r[3]) / k;
-      const w = x2 - x1;
-      const h = y2 - y1;
-      if (w <= 0 || h <= 0) return null;
-      if (w <= 1.05 || h <= 1.05) {
-        return { x1, y1, x2, y2, isVertical: w <= 1.05 || w <= h };
-      }
-    }
-  }
-
-  return null;
-}
-
-function getStripClip(line: PreparedLine): StripClip | null {
-  const memo = lineMemo(line);
-  if (memo.strip !== undefined) return memo.strip as StripClip | null;
-  const clip = extractStripClip(line);
-  memo.strip = clip;
-  return clip;
-}
-
-
-function getVisualKey(line: PreparedLine, styles: Map<string, AssStyle>): string {
-  let key = lineMemo(line).visualKey;
-  if (key !== undefined) return key;
-
-  const lt = line.event.lineTags;
-  const p = lt.pos ? `${Math.round(lt.pos[0] * 10) / 10},${Math.round(lt.pos[1] * 10) / 10}` : '';
-  const org = lt.org ? `${Math.round(lt.org[0] * 10) / 10},${Math.round(lt.org[1] * 10) / 10}` : '';
-  const move = lt.move ? lt.move.join(',') : '';
-  const fad = lt.fad ? lt.fad.join(',') : '';
-  const fade = lt.fade ? lt.fade.join(',') : '';
-
-  const timing = `${msOf(line.event.start)}_${msOf(line.event.end)}`;
-
-  let fragsStr = '';
-  for (let i = 0; i < line.event.fragments.length; i++) {
-    const f = line.event.fragments[i];
-    fragsStr += `${f.drawingScale}|${f.text}|${f.drawing ? f.drawing.length : 0};`;
-  }
-
-  const states = evalStates(line, 0, styles);
-  let statesStr = '';
-  for (let i = 0; i < states.length; i++) {
-    const s = states[i];
-    statesStr += `${s.c1},${s.c2},${s.c3},${s.c4}|${s.a1},${s.a2},${s.a3},${s.a4}|` +
-      `${Math.round(s.frx * 100) / 100},${Math.round(s.fry * 100) / 100},${Math.round(s.frz * 100) / 100}|` +
-      `${Math.round(s.fscx * 100) / 100},${Math.round(s.fscy * 100) / 100}|` +
-      `${Math.round(s.fax * 1000) / 1000},${Math.round(s.fay * 1000) / 1000}|` +
-      `${s.fn},${s.fs},${s.b ? 1 : 0},${s.i ? 1 : 0}|${s.xbord},${s.ybord};`;
-  }
-
-  key = `${line.event.layer}|${line.style.name}|${line.an}|${p}|${org}|${move}|${fad}|${fade}|${timing}|${fragsStr}|${statesStr}`;
-  lineMemo(line).visualKey = key;
-  return key;
-}
-
-function flushCluster(
-  cluster: { rect: [number, number, number, number]; lines: PreparedLine[] },
-  out: PreparedLine[],
-): void {
-  if (cluster.lines.length === 1) {
-    out.push(cluster.lines[0]);
-    return;
-  }
-  const base = cluster.lines[0];
-  const last = cluster.lines[cluster.lines.length - 1];
-  const coalescedId = `coalesced:${base.event.id}:${last.event.id}:${cluster.lines.length}`;
-  const coalescedLine: PreparedLine = {
-    ...base,
-    event: {
-      ...base.event,
-      id: coalescedId,
-      lineTags: {
-        ...base.event.lineTags,
-        clip: {
-          inverse: false,
-          rect: [cluster.rect[0], cluster.rect[1], cluster.rect[2], cluster.rect[3]],
-        },
-        vclip: undefined,
-      },
-    },
-    clipTransitions: [],
-  };
-  out.push(coalescedLine);
-}
-
-function coalesceStripLines(lines: readonly PreparedLine[], styles: Map<string, AssStyle>): PreparedLine[] {
-  if (lines.length <= 1) return lines.slice();
-
-  const nonStrip: PreparedLine[] = [];
-  const stripCandidates: Array<{ line: PreparedLine; clip: StripClip }> = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    const clip = getStripClip(l);
-    if (clip) {
-      stripCandidates.push({ line: l, clip });
-    } else {
-      nonStrip.push(l);
-    }
-  }
-
-  if (stripCandidates.length <= 1) return lines.slice();
-
-  const groups = new Map<string, Array<{ line: PreparedLine; clip: StripClip }>>();
-  for (let i = 0; i < stripCandidates.length; i++) {
-    const c = stripCandidates[i];
-    const key = getVisualKey(c.line, styles);
-    let g = groups.get(key);
-    if (!g) {
-      g = [];
-      groups.set(key, g);
-    }
-    g.push(c);
-  }
-
-  const coalescedStrips: PreparedLine[] = [];
-
-  for (const group of groups.values()) {
-    if (group.length === 1) {
-      coalescedStrips.push(group[0].line);
-      continue;
-    }
-
-    let verticalCount = 0;
-    for (let i = 0; i < group.length; i++) {
-      if (group[i].clip.isVertical) verticalCount++;
-    }
-    const isVertical = verticalCount >= group.length / 2;
-
-    if (isVertical) {
-      const spanGroups = new Map<string, Array<{ line: PreparedLine; clip: StripClip }>>();
-      for (let i = 0; i < group.length; i++) {
-        const item = group[i];
-        const spanKey = `${Math.round(item.clip.y1 * 10) / 10}_${Math.round(item.clip.y2 * 10) / 10}`;
-        let sg = spanGroups.get(spanKey);
-        if (!sg) {
-          sg = [];
-          spanGroups.set(spanKey, sg);
-        }
-        sg.push(item);
-      }
-
-      for (const spanItems of spanGroups.values()) {
-        spanItems.sort((a, b) => a.clip.x1 - b.clip.x1);
-
-        let currentCluster: {
-          rect: [number, number, number, number];
-          lines: PreparedLine[];
-        } | null = null;
-
-        for (let i = 0; i < spanItems.length; i++) {
-          const item = spanItems[i];
-          if (!currentCluster) {
-            currentCluster = {
-              rect: [item.clip.x1, item.clip.y1, item.clip.x2, item.clip.y2],
-              lines: [item.line],
-            };
-            continue;
-          }
-
-          if (item.clip.x1 <= currentCluster.rect[2] + 1.05 && item.clip.x2 >= currentCluster.rect[2] - 0.05) {
-            currentCluster.rect[2] = Math.max(currentCluster.rect[2], item.clip.x2);
-            currentCluster.rect[0] = Math.min(currentCluster.rect[0], item.clip.x1);
-            currentCluster.lines.push(item.line);
-          } else {
-            flushCluster(currentCluster, coalescedStrips);
-            currentCluster = {
-              rect: [item.clip.x1, item.clip.y1, item.clip.x2, item.clip.y2],
-              lines: [item.line],
-            };
-          }
-        }
-        if (currentCluster) {
-          flushCluster(currentCluster, coalescedStrips);
-        }
-      }
-    } else {
-      const spanGroups = new Map<string, Array<{ line: PreparedLine; clip: StripClip }>>();
-      for (let i = 0; i < group.length; i++) {
-        const item = group[i];
-        const spanKey = `${Math.round(item.clip.x1 * 10) / 10}_${Math.round(item.clip.x2 * 10) / 10}`;
-        let sg = spanGroups.get(spanKey);
-        if (!sg) {
-          sg = [];
-          spanGroups.set(spanKey, sg);
-        }
-        sg.push(item);
-      }
-
-      for (const spanItems of spanGroups.values()) {
-        spanItems.sort((a, b) => a.clip.y1 - b.clip.y1);
-
-        let currentCluster: {
-          rect: [number, number, number, number];
-          lines: PreparedLine[];
-        } | null = null;
-
-        for (let i = 0; i < spanItems.length; i++) {
-          const item = spanItems[i];
-          if (!currentCluster) {
-            currentCluster = {
-              rect: [item.clip.x1, item.clip.y1, item.clip.x2, item.clip.y2],
-              lines: [item.line],
-            };
-            continue;
-          }
-
-          if (item.clip.y1 <= currentCluster.rect[3] + 1.05 && item.clip.y2 >= currentCluster.rect[3] - 0.05) {
-            currentCluster.rect[3] = Math.max(currentCluster.rect[3], item.clip.y2);
-            currentCluster.rect[1] = Math.min(currentCluster.rect[1], item.clip.y1);
-            currentCluster.lines.push(item.line);
-          } else {
-            flushCluster(currentCluster, coalescedStrips);
-            currentCluster = {
-              rect: [item.clip.x1, item.clip.y1, item.clip.x2, item.clip.y2],
-              lines: [item.line],
-            };
-          }
-        }
-        if (currentCluster) {
-          flushCluster(currentCluster, coalescedStrips);
-        }
-      }
-    }
-  }
-
-  const combined = [...nonStrip, ...coalescedStrips];
-  combined.sort((a, b) => a.event.layer - b.event.layer || a.event.index - b.event.index);
-  return combined;
-}
-
-export const isStripClip = (line: PreparedLine): boolean => {
-  return getStripClip(line) !== null;
-};
-
-export const isVectorDrawing = (line: PreparedLine): boolean => {
-  if (line.event.lineTags.vclip?.drawing) return true;
-  return line.event.fragments.some((f) => f.drawingScale > 0 || !!f.drawing);
-};
-
-export const hasActualText = (line: PreparedLine): boolean => {
-  return line.event.fragments.some((f) => f.drawingScale === 0 && f.text.trim().length > 0);
-};
+export { coalesceStripLines, isStripClip, isVectorDrawing, hasActualText } from './coalesce';
 
 /**
  * Keeps the DOM in sync with the visible events: builds a LineView when an event appears,
@@ -334,15 +31,22 @@ export const hasActualText = (line: PreparedLine): boolean => {
 export class Scene {
   private timeline = new Timeline([]);
   private readonly views = new Map<string, LineView>();
+  private readonly viewPool = new LineViewPool();
   private readonly placed = new Map<string, Placed>();
   /** Event indexes that must not be drawn (lines waiting for a missing font). */
   hold: ReadonlySet<number> | null = null;
-  /** Windowed script: prepared lines by event index, kept across window updates. */
-  private readonly cache = new Map<number, PreparedLine>();
   /** Windowed script: lines are only drawn while this says the time is loaded. */
   covers: ((tMs: number) => boolean) | null = null;
 
   private readonly canvas: CanvasPath;
+  private readonly stripCanvas: StripCanvas;
+  private stripLines = 0;
+  private parseFocus = 0;
+  private parseGen = 0;
+  private parseActive = false;
+  private parsePending = false;
+  private parseChannel: MessageChannel | null = null;
+  private lastRenderAt = 0;
   private readonly ahead: Lookahead;
   private canvasOn = false;
   private renderEpoch = 0;
@@ -364,6 +68,7 @@ export class Scene {
     private maxDomBudget = MAX_DOM_BUDGET,
   ) {
     this.canvas = new CanvasPath(overlay, mode, cacheBytes, loadShedding);
+    this.stripCanvas = new StripCanvas(overlay);
     this.ahead = new Lookahead(this.canvas, () => ({
       startingIn: (a, b) => this.timeline.startingIn(a, b), startCount: (a, b) => this.timeline.startCount(a, b), prepareAhead: (a, b, u) => this.timeline.prepareAhead(a, b, u), visibleAt: (t) => this.timeline.visibleAt(t), startMs: this.startOf, covers: this.covers,
     }), workers);
@@ -376,8 +81,8 @@ export class Scene {
   setFaces(faces: FaceInfo[]): void { this.ahead.setFaces(faces); }
 
   /** Counters of the canvas path and how many visible lines each path draws. */
-  get renderStats(): { canvas: CanvasStats; domLines: number; canvasLines: number } {
-    return { canvas: { ...this.canvas.stats(), ...this.ahead.stats() }, domLines: this.views.size, canvasLines: this.canvasLines };
+  get renderStats(): { canvas: CanvasStats; domLines: number; canvasLines: number; stripLines: number } {
+    return { canvas: { ...this.canvas.stats(), ...this.ahead.stats() }, domLines: this.views.size, canvasLines: this.canvasLines, stripLines: this.stripLines };
   }
 
   private canvasLines = 0;
@@ -449,7 +154,6 @@ export class Scene {
     const kept = new Map<AssEvent, PreparedLine>();
     if (reuse && !swaps) for (const l of this.timeline.preparedLines()) kept.set(l.event, l);
     this.clear(preserveSprites);
-    this.cache.clear();
     this.covers = null;
     const prep = (e: AssEvent): PreparedLine => kept.get(e) ?? prepareLine(e, script!.styles, script!.info);
     this.timeline = !script ? new Timeline([])
@@ -458,25 +162,66 @@ export class Scene {
       : new Timeline(script.events.map(prep));
   }
 
-  /** Windowed script: applies a window change. Returns the newly prepared lines (what the font layer scans). */
-  setWindow(events: readonly AssEvent[], added: readonly AssEvent[], removed: readonly number[], script: Pick<ParsedScript, 'styles' | 'info'>): PreparedLine[] {
+  /**
+   * Windowed script: applies a window change incrementally. Added lines near the playhead are prepared now; the rest stay
+   * lazy in `Timeline` (prepared on first query). Returns the lines prepared synchronously (what the font layer scans).
+   */
+  setWindow(
+    _events: Iterable<AssEvent>, added: Iterable<AssEvent>, removed: readonly number[],
+    script: Pick<ParsedScript, 'styles' | 'info'>, focusMs = 0,
+  ): PreparedLine[] {
     this.diagnosticSample = null;
     this.pendingReadyEpoch = -1;
     this.pendingReadyGeneration = -1;
-    for (let i = 0; i < removed.length; i++) this.cache.delete(removed[i]);
-    const fresh: PreparedLine[] = new Array(added.length);
-    for (let i = 0; i < added.length; i++) {
-      const l = prepareLine(added[i], script.styles, script.info);
-      fresh[i] = l;
-      this.cache.set(l.event.index, l);
-    }
-    const lines: PreparedLine[] = [];
-    for (let i = 0; i < events.length; i++) {
-      const l = this.cache.get(events[i].index);
-      if (l) lines.push(l);
-    }
-    this.timeline = new Timeline(lines);
+    const prep = (e: AssEvent): PreparedLine => {
+      const line = prepareLine(e, script.styles, script.info);
+      // Warm the prefix state while the line is being prepared in the background; the strip canvas then only folds the
+      // per-frame part instead of building every line's memo in the first frame that shows it.
+      if (line.event.fragments.length === 1) firstStateInto(line, 0, script.styles, prepState);
+      return line;
+    };
+    const fresh = this.timeline.merge(added, removed, prep, { focusMs, syncLimit: WINDOW_SYNC_PREPARE });
+    this.cancelPrepare();
+    if (fresh.length >= WINDOW_SYNC_PREPARE) this.startPrepare(focusMs);
     return fresh;
+  }
+
+  /** Prepares the rest of a newly added window in short slices between frames instead of one long update task. */
+  private startPrepare(focusMs: number): void {
+    this.parseFocus = focusMs;
+    this.parseActive = true;
+    this.parseGen++;
+    this.armPrepare();
+  }
+
+  private armPrepare(): void {
+    if (!this.parseActive || this.parsePending) return;
+    this.parsePending = true;
+    if (!this.parseChannel && typeof MessageChannel !== 'undefined') {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => this.runPrepare();
+      this.parseChannel = ch;
+    }
+    if (this.parseChannel) this.parseChannel.port2.postMessage(0);
+    else setTimeout(() => this.runPrepare(), 0);
+  }
+
+  private runPrepare(): void {
+    this.parsePending = false;
+    if (!this.parseActive) return;
+    const gen = this.parseGen;
+    const lo = this.parseFocus - 500, hi = this.parseFocus + 6000;
+    const now = performance.now();
+    // During playback (frames every few tens of ms) keep slices tiny so they never push the next frame late; while the
+    // scene is idle (loading, paused) prepare faster.
+    const slice = now - this.lastRenderAt < 80 ? 1.5 : 4;
+    const done = this.timeline.prepareRange(lo, hi, now + slice);
+    if (gen === this.parseGen && this.parseActive && (!done || this.timeline.hasUnprepared(lo, hi))) this.armPrepare();
+  }
+
+  private cancelPrepare(): void {
+    this.parseActive = false;
+    this.parseGen++;
   }
 
   /** Every prepared line of the loaded script (what the font layer scans). */
@@ -485,7 +230,7 @@ export class Scene {
   }
 
   get activeCount(): number {
-    return this.views.size + this.canvasLines;
+    return this.views.size + this.canvasLines + this.stripLines;
   }
 
   /** Renders at integer ms `t`. `force` re-applies static lines too (after layout/option changes). */
@@ -497,30 +242,69 @@ export class Scene {
     this.markerGeneration = generation;
     this.markerEpoch = epoch;
     const sceneStart = this.diagnosticsEnabled ? performance.now() : 0;
+    this.lastRenderAt = sceneStart || performance.now();
     this.ahead.begin(t, env);
     let complete = true;
     const all = this.covers && !this.covers(t) ? [] : this.timeline.visibleAt(t);
     const visible = this.hold ? all.filter((l) => !this.hold!.has(l.event.index)) : all;
-    const route = this.canvas.route(visible, t);
-    const domCandidates = visible.filter((_, i) => !route[i]);
-    const domLinesToRender = coalesceStripLines(domCandidates, env.styles);
-    const ids = new Set(domLinesToRender.map((l) => l.event.id));
+    let route: boolean[] | null = null;
+    let stripMask: Uint8Array | null = null;
+    let domLinesToRender: PreparedLine[];
+    // A worker-coalesced strip frame arrives small and already carries quads: try the strip canvas before the per-line
+    // canvas routing and main-thread coalescing pass, and skip both when it draws the frame.
+    if (visible.length > 0 && visible.length <= 600) stripMask = this.stripCanvas.draw(visible, t, env);
+    if (stripMask) {
+      domLinesToRender = visible;
+    } else {
+      if (visible.length > 0) this.stripCanvas.hide();
+      route = this.canvas.route(visible, t);
+      const domCandidates = visible.filter((_, i) => !route![i]);
+      domLinesToRender = coalesceStripLines(domCandidates, env.styles);
+      let anyCanvasRoute = false;
+      for (let i = 0; i < route.length; i++) if (route[i]) { anyCanvasRoute = true; break; }
+      if (!anyCanvasRoute && domLinesToRender.length > 0) stripMask = this.stripCanvas.draw(domLinesToRender, t, env);
+      if (!stripMask) this.stripCanvas.hide();
+    }
+    let stripCount = 0;
+    let domLines: PreparedLine[] = domLinesToRender;
+    if (stripMask) {
+      domLines = [];
+      for (let i = 0; i < domLinesToRender.length; i++) {
+        if (stripMask[i]) stripCount++;
+        else domLines.push(domLinesToRender[i]);
+      }
+    }
+    this.stripLines = stripCount;
+    const ids = new Set(domLines.map((l) => l.event.id));
+    const retiredByShape = new Map<string, LineView[]>();
     for (const [id, view] of this.views) {
       if (ids.has(id)) continue;
-      view.destroy();
+      const bucket = retiredByShape.get(view.shape);
+      if (bucket) bucket.push(view); else retiredByShape.set(view.shape, [view]);
       this.views.delete(id);
       this.placed.delete(id);
     }
+    // Retired views were pushed in paint order; reverse each bucket so pop() hands them out in that same order. New lines
+    // then keep their roots in place instead of reversing the DOM (which forced a full layout every coalesced frame).
+    for (const bucket of retiredByShape.values()) bucket.reverse();
     const domStart = this.diagnosticsEnabled ? performance.now() : 0;
-    for (let i = 0; i < domLinesToRender.length; i++) {
-      this.renderDom(domLinesToRender[i], t, env, force);
+    const paintOrder: Array<{ el: HTMLElement; layer: number; index: number }> = new Array(domLines.length);
+    for (let i = 0; i < domLines.length; i++) {
+      const line = domLines[i];
+      const root = this.renderDom(line, t, env, force, retiredByShape);
+      paintOrder[i] = { el: root, layer: line.event.layer, index: line.event.index };
     }
-    const domMs = this.diagnosticsEnabled && domLinesToRender.length > 0 ? performance.now() - domStart : null;
-    this.canvasLines = route.filter(Boolean).length;
+    for (const bucket of retiredByShape.values()) {
+      for (let i = 0; i < bucket.length; i++) this.viewPool.release(bucket[i]);
+    }
+    this.overlay.syncOrder(paintOrder);
+    let domMs: number | null = null;
+    if (this.diagnosticsEnabled && domLines.length > 0) domMs = performance.now() - domStart;
+    this.canvasLines = stripMask || !route ? 0 : route.filter(Boolean).length;
     let canvasMs: number | null = null;
     if (this.canvasLines > 0 || this.canvasOn) {
       const t0 = performance.now();
-      complete = this.canvas.render(visible.map((line, i) => ({ line, rel: t - this.timeline.startMs(line), canvas: route[i] })), env, policy);
+      complete = this.canvas.render(visible.map((line, i) => ({ line, rel: t - this.timeline.startMs(line), canvas: route ? route[i] === true : false })), env, policy);
       const canvasElapsed = performance.now() - t0;
       this.canvasOn = this.canvasLines > 0;
       this.ahead.note(t, env, canvasElapsed);
@@ -535,7 +319,7 @@ export class Scene {
         domMs,
         canvasMs,
         visible,
-        route,
+        route: route ?? [],
         canvas: this.canvasLines > 0 ? this.canvas.canvasProfile : null,
       };
     }
@@ -548,21 +332,31 @@ export class Scene {
 
   private readonly startOf = (l: PreparedLine): number => this.timeline.startMs(l);
 
-  private renderDom(line: PreparedLine, t: number, env: LineEnv, force: boolean): void {
+  private renderDom(line: PreparedLine, t: number, env: LineEnv, force: boolean, retiredByShape?: Map<string, LineView[]>): HTMLElement {
     const rel = t - this.timeline.startMs(line);
     const existing = this.views.get(line.event.id);
     const started = this.logger ? performance.now() : 0;
     if (existing) {
       existing.update(rel, env, force);
       if (this.logger) this.markDom(line, started, performance.now());
-      return;
+      return existing.root;
     }
-    const view = new LineView(line);
+    let view: LineView | undefined;
+    if (retiredByShape) {
+      const bucket = retiredByShape.get(lineViewShape(line));
+      if (bucket && bucket.length > 0) {
+        const candidate = bucket.pop()!;
+        if (candidate.rebind(line)) view = candidate;
+        else bucket.push(candidate);
+      }
+    }
+    if (!view) view = this.viewPool.acquire(line);
     this.views.set(line.event.id, view);
-    this.overlay.insert(view.root, line.event.layer, line.event.index);
+    this.overlay.attach(view.root);
     view.update(rel, env, true);
     if (line.stacks) this.place(view, env, rel);
     if (this.logger) this.markDom(line, started, performance.now());
+    return view.root;
   }
 
   /** Collision handling for unpositioned lines (lines already on screen keep their place). */
@@ -581,12 +375,16 @@ export class Scene {
   }
 
   clear(preserveSprites = false): void {
+    this.cancelPrepare();
     this.diagnosticSample = null;
     this.pendingReadyEpoch = -1;
     this.pendingReadyGeneration = -1;
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
+    this.viewPool.clear();
     this.placed.clear();
+    this.stripCanvas.hide();
+    this.stripLines = 0;
     this.canvas.clear(preserveSprites);
     this.ahead.clear();
     this.canvasOn = false;
@@ -596,6 +394,11 @@ export class Scene {
   /** Releases the canvases too (the renderer unmounts). */
   dispose(): void {
     this.clear();
+    if (this.parseChannel) {
+      this.parseChannel.port1.close();
+      this.parseChannel.port2.close();
+      this.parseChannel = null;
+    }
     this.ahead.dispose();
     this.canvas.destroy();
   }

@@ -1,4 +1,4 @@
-export type { SourceScript, SourceStats, SubtitleSource } from './types';
+export type { ReadWindowOptions, SourceScript, SourceStats, SubtitleSource } from './types';
 export { isSubtitleSource } from './types';
 export { fromAssText } from './fromText';
 export { fromAssFile, type FileSourceOptions } from './fromFile';

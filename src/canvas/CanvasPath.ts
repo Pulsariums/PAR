@@ -7,7 +7,7 @@ import { bakeable, bakeKey, type Baked } from './bake';
 import { CanvasLayer, type CanvasMarkerOutcome, type Resolved, type Run } from './CanvasLayer';
 import { estimateBuildMs } from './cost';
 import { ShedController } from './shed';
-import { analyzeLine, chooseMode, type Complexity } from './eligibility';
+import { analyzeLine, chooseMode, isDrawingLine, type Complexity } from './eligibility';
 import type { Dropped } from './paint';
 import { planLine } from './plan';
 import { bakedBlur } from './blurVariant';
@@ -49,6 +49,8 @@ export class CanvasPath {
   private marker: CanvasEventMarker | null = null;
   readonly cache: SpriteCache<Sprite>;
   private modes = new Map<string, 'dom' | 'canvas'>();
+  /** Drawing lines already counted in offGpu (a WeakSet: no line memo is created for them). */
+  private readonly drawingCounted = new WeakSet<PreparedLine>();
   private offGpu = 0;
   private readonly offGpuWhy: Record<string, number> = {};
   private readonly staticItems = new Map<string, { generation: number; item: DrawItem }>();
@@ -116,26 +118,54 @@ export class CanvasPath {
   /** True while canvas lines were on screen recently (upcoming qualifying lines are then warmed up). */
   busy(nowMs: number): boolean { return nowMs <= this.busyUntil; }
 
+  /** Sum of the scores of the canvas-eligible visible lines (drawing lines are excluded without touching their memo). */
+  private visibleLoad(visible: readonly PreparedLine[]): number {
+    let load = 0;
+    for (let i = 0; i < visible.length; i++) {
+      const v = visible[i];
+      if (isDrawingLine(v)) continue;
+      const c = this.complexity(v);
+      if (c.eligible) load += c.score;
+    }
+    return load;
+  }
+
   /** Mode of every visible line (new lines are decided by the scene's load, then keep it for their whole life). */
   route(visible: readonly PreparedLine[], nowMs: number): boolean[] {
     if (!this.enabled) { this.modes.clear(); return visible.map(() => false); }
-    const next = new Map<string, 'dom' | 'canvas'>();
+    const gpu = this.layer.gpu;
+    const mode = this.mode();
+    let next: Map<string, 'dom' | 'canvas'> | null = null;
+    const out: boolean[] = new Array(visible.length);
     let load = -1;
-    const out = visible.map((l) => {
-      let m = this.modes.get(l.event.id);
+    let any = false;
+    let drawings = 0;
+    for (let i = 0; i < visible.length; i++) {
+      const l = visible[i];
+      if (isDrawingLine(l)) {
+        // Drawing lines are always DOM and deterministic per line: no mode-map entry, no eligibility/state/load work.
+        out[i] = false;
+        if (gpu && !this.drawingCounted.has(l)) { this.drawingCounted.add(l); drawings++; }
+        continue;
+      }
+      const id = l.event.id;
+      let m = this.modes.get(id);
       if (!m) {
         const c = this.complexity(l);
-        if (load < 0) load = visible.reduce((n, v) => n + (this.complexity(v).eligible ? this.complexity(v).score : 0), 0);
+        if (load < 0) load = this.visibleLoad(visible);
         // With WebGL2 every line the canvas can draw goes there: the DOM's SVG filters and text build browser GPU programs the
         // first time each kind shows, mid-playback, and nothing outside the batch can build them ahead (Edge traces, 2026-12-30).
-        m = c.eligible && this.mode() !== 'dom' && this.layer.gpu ? 'canvas' : chooseMode(this.mode(), c, load, this.busy(nowMs));
-        if (m === 'dom' && this.layer.gpu) { this.offGpu++; const r = c.reason || 'mode'; this.offGpuWhy[r] = (this.offGpuWhy[r] ?? 0) + 1; }
+        m = c.eligible && mode !== 'dom' && gpu ? 'canvas' : chooseMode(mode, c, load, this.busy(nowMs));
+        if (m === 'dom' && gpu) { this.offGpu++; const r = c.reason || 'mode'; this.offGpuWhy[r] = (this.offGpuWhy[r] ?? 0) + 1; }
       }
-      next.set(l.event.id, m);
-      return m === 'canvas';
-    });
-    this.modes = next;
-    if (out.some(Boolean)) this.busyUntil = nowMs + 2000;
+      if (!next) next = new Map();
+      next.set(id, m);
+      out[i] = m === 'canvas';
+      if (out[i]) any = true;
+    }
+    if (gpu && drawings > 0) { this.offGpu += drawings; this.offGpuWhy.drawing = (this.offGpuWhy.drawing ?? 0) + drawings; }
+    if (next) this.modes = next; else this.modes.clear();
+    if (any) this.busyUntil = nowMs + 2000;
     return out;
   }
 

@@ -23,7 +23,7 @@ const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
  */
 export class FragmentView {
   readonly el: HTMLSpanElement;
-  private readonly w: CssWriter;
+  private w: CssWriter;
   private overlay: CssWriter | null = null;
   private svg: CssWriter | null = null;
   private g: CssWriter | null = null;
@@ -33,6 +33,7 @@ export class FragmentView {
   private fxBlur: SvgFilter | null = null;
   /** Display text and the `\kf` overlay element (both carry the glyph-fallback runs). */
   private text = '';
+  private pathD: string | null = null;
   private ovEl: HTMLSpanElement | null = null;
   /** Glyph-fallback runs for the current face (see `applyRuns`): spans sized by their own face, and the size they were set for. */
   private runsKey: string | null = null;
@@ -40,36 +41,85 @@ export class FragmentView {
   private runSize = -1;
 
   /** `defs` creates the line's hidden SVG `<defs>` on first use (SVG filters live there). */
-  constructor(private readonly frag: Fragment, wrapStyle: number, private readonly role: Role = 'all', private readonly defs?: () => SVGElement) {
+  constructor(private frag: Fragment, wrapStyle: number, private readonly role: Role = 'all', private readonly defs?: () => SVGElement) {
     this.el = span('par-frag');
     this.w = new CssWriter(this.el);
     if (frag.drawingScale > 0) {
-      this.buildDrawing(frag);
+      this.buildDrawing();
       return;
     }
-    const text = displayText(frag.text, wrapStyle);
-    this.text = text;
-    this.el.textContent = text;
     if (frag.karaoke?.type === 'kf' && (role === 'all' || role === 'fill')) {
       const ov = span('par-kf');
-      ov.textContent = text;
       ov.setAttribute('aria-hidden', 'true');
-      ov.style.setProperty('position', 'absolute');
-      ov.style.setProperty('left', '0');
-      ov.style.setProperty('top', '0');
-      ov.style.setProperty('white-space', 'inherit');
+      this.resetOverlayBase(ov);
       this.el.appendChild(ov);
       this.ovEl = ov;
       this.overlay = new CssWriter(ov);
     }
+    this.setText(frag, wrapStyle);
   }
 
-  private buildDrawing(frag: Fragment): void {
+  /**
+   * Rebinds this already-built fragment DOM to another fragment of the same structure (drawing vs text, and `\kf` overlay
+   * presence; see `lineViewShape`). Every cached style/state is reset so the result matches a freshly built view.
+   */
+  rebind(frag: Fragment, wrapStyle: number): void {
+    this.frag = frag;
+    this.fxCarve = null;
+    this.fxBlur = null;
+    this.runsKey = null;
+    this.runSpans.length = 0;
+    this.runSize = -1;
+    if (this.svg) {
+      // A plain drawing fragment (role all, never plated) writes every property it owns in applyDrawing/applyLocalTransform,
+      // so an unchanged path can keep its CssWriter cache and DOM styles: dense frame-by-frame strip lines only change
+      // their clip/transform, and skipping the attribute reset avoids rewriting ~15 unchanged properties per line per frame.
+      if (this.role === 'all' && !frag.karaoke && frag.drawingScale > 0) {
+        const d = (frag.drawing ? drawingToPath(frag.drawing) : '') || 'M 0 0';
+        if (d !== this.pathD) this.setDrawing(frag);
+        return;
+      }
+      this.el.removeAttribute('style');
+      this.w = new CssWriter(this.el);
+      this.w.set({ 'font-size': '0px', 'line-height': '0px' });
+      this.setDrawing(frag);
+      return;
+    }
+    if (this.ovEl) {
+      this.resetOverlayBase(this.ovEl);
+      this.overlay = new CssWriter(this.ovEl);
+    }
+    this.el.removeAttribute('style');
+    this.w = new CssWriter(this.el);
+    this.setText(frag, wrapStyle);
+  }
+
+  private resetOverlayBase(ov: HTMLSpanElement): void {
+    ov.textContent = '';
+    ov.removeAttribute('style');
+    ov.style.setProperty('position', 'absolute');
+    ov.style.setProperty('left', '0');
+    ov.style.setProperty('top', '0');
+    ov.style.setProperty('white-space', 'inherit');
+  }
+
+  private setText(frag: Fragment, wrapStyle: number): void {
+    const text = displayText(frag.text, wrapStyle);
+    this.text = text;
+    this.runsKey = null;
+    this.runSpans.length = 0;
+    this.runSize = -1;
+    if (this.ovEl) {
+      this.el.textContent = text;
+      this.ovEl.textContent = text;
+      this.el.appendChild(this.ovEl);
+    } else this.el.textContent = text;
+  }
+
+  private buildDrawing(): void {
     const svg = document.createElementNS(SVG_NS, 'svg');
     const g = document.createElementNS(SVG_NS, 'g');
     const path = document.createElementNS(SVG_NS, 'path');
-    const cmds = frag.drawing ?? [];
-    path.setAttribute('d', drawingToPath(cmds) || 'M 0 0');
     path.setAttribute('stroke-linejoin', 'round');
     path.setAttribute('paint-order', 'stroke');
     svg.style.setProperty('overflow', 'visible');
@@ -77,16 +127,23 @@ export class FragmentView {
     g.appendChild(path);
     svg.appendChild(g);
     this.el.appendChild(svg);
-    const b = drawingBounds(cmds);
-    // libass: advance = control-box width, ascent = control-box height, and the drawing keeps its own coordinates from the box's
-    // top-left (`ass_outline_construct`, `get_outline_glyph`), so ink outside 0..size sticks out of the box.
-    if (b) {
-      this.size.splice(0, 2, Math.max(0, b[2] - b[0]), Math.max(0, b[3] - b[1]));
-    }
     this.svg = new CssWriter(svg);
     this.g = new CssWriter(g);
     this.path = new CssWriter(path);
     this.w.set({ 'font-size': '0px', 'line-height': '0px' });
+    this.setDrawing(this.frag);
+  }
+
+  private setDrawing(frag: Fragment): void {
+    const cmds = frag.drawing ?? [];
+    const d = drawingToPath(cmds) || 'M 0 0';
+    this.pathD = d;
+    this.path!.attr('d', d);
+    const b = drawingBounds(cmds);
+    // libass: advance = control-box width, ascent = control-box height, and the drawing keeps its own coordinates from the box's
+    // top-left (`ass_outline_construct`, `get_outline_glyph`), so ink outside 0..size sticks out of the box.
+    if (b) this.size.splice(0, 2, Math.max(0, b[2] - b[0]), Math.max(0, b[3] - b[1]));
+    else this.size.splice(0, 2, 0, 0);
   }
 
   /** `base` is the state the line-level transform was built from (first fragment). */

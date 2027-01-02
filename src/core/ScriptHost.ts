@@ -1,5 +1,5 @@
 import type { FontManager } from '../fonts/FontManager';
-import { collectUsage, scanUsage } from '../fonts/usage';
+import { isDrawingOnlyText, scanUsage } from '../fonts/usage';
 import { parseScript } from '../parser/ScriptParser';
 import { isSubtitleSource, type SourceScript, type SubtitleSource } from '../source/types';
 import type { AssEvent, AssStyle, ParsedScript, ScriptInfo } from '../types/script';
@@ -16,8 +16,8 @@ export interface HostDeps {
   fonts: FontManager;
   windowSeconds(): number;
   timeMs(): number;
-  /** The window or the script changed: redraw the current time. */
-  changed(): void;
+  /** The window or the script changed: redraw the current time (false: changed only ahead of the playhead). */
+  changed(redraw?: boolean): void;
   /** A new script is being loaded: reset the missing-font decision. */
   reset(): void;
   error(e: unknown): void;
@@ -68,7 +68,7 @@ export class ScriptHost {
   get sourceDuration(): number { return this.pending?.feed.source.duration ?? this.feed?.source.duration ?? this.full?.events.reduce((m, e) => Math.max(m, e.end), 0) ?? 0; }
   get script(): ParsedScript | null {
     if (this.full) return this.full;
-    return this.win ? { ...this.win, events: this.feed?.events ?? [] } : null;
+    return this.win ? { ...this.win, events: this.feed ? [...this.feed.events] : [] } : null;
   }
 
   /** Loads a text (parsed whole), a `SubtitleSource` (windowed) or nothing. */
@@ -118,7 +118,7 @@ export class ScriptHost {
     const token = this.token;
     // The window size is read here, at source load: `windowSeconds` (whose default follows `warmRangeSeconds`, see `options.ts`)
     // therefore does not resize an ACTIVE window feed when either option changes later — the new size applies to the next load.
-    const feed = new WindowFeed(src, { onChange: (a, r) => this.onWindow(a, r, feed), onError: (e) => this.d.error(e) }, this.d.windowSeconds());
+    const feed = new WindowFeed(src, { onChange: (a, r, c) => this.onWindow(a, r, feed, c === true), onError: (e) => this.d.error(e) }, this.d.windowSeconds());
     feed.setDiagnostics(this.diagnosticsEnabled);
     const win = src.script;
     this.pending = { feed, win, token, fontText: null, fontReady: false, skipFirstUpdate: true };
@@ -142,7 +142,7 @@ export class ScriptHost {
     if (this.feed) {
       const f = this.feed;
       scene.covers = (t) => this.ready && f.covers(t);
-      scene.setWindow(f.events, f.events, [], this.win!);
+      scene.setWindow(f.events, f.events, [], this.win!, this.d.timeMs());
     }
   }
 
@@ -175,36 +175,56 @@ export class ScriptHost {
 
   dispose(): void { this.drop(); }
 
-  private onWindow(added: AssEvent[], removed: number[], feed: WindowFeed): void {
+  private onWindow(added: AssEvent[], removed: number[], feed: WindowFeed, coveredBefore = false): void {
     if (feed === this.feed) {
       if (!this.win) return;
       const start = this.diagnosticsEnabled ? performance.now() : 0;
-      const fresh = this.d.scene().setWindow(feed.events, added, removed, this.win);
-      const textLines = fresh.filter((l) => l.event.fragments.some((f) => f.drawingScale === 0 && f.text.trim().length > 0));
-      if (textLines.length > 512) {
-        const nowMs = this.d.timeMs();
-        const urgent = textLines.filter((l) => {
-          const s = msOf(l.event.start);
-          const e = msOf(l.event.end);
-          return s <= nowMs + 1000 && e >= nowMs - 500;
-        });
-        const remaining = textLines.filter((l) => !urgent.includes(l));
-        this.d.fonts.extendUsage(collectUsage(urgent, this.win.styles), removed);
-        if (remaining.length > 0) {
-          queueMicrotask(() => {
-            if (this.feed === feed && this.win) {
-              this.d.fonts.extendUsage(collectUsage(remaining, this.win.styles), []);
-            }
-          });
-        }
-      } else {
-        this.d.fonts.extendUsage(collectUsage(textLines, this.win.styles), removed);
-      }
+      const nowMs = this.d.timeMs();
+      this.d.scene().setWindow(feed.events, added, removed, this.win, nowMs);
+      this.updateFonts(added, added.length, this.win.styles, removed, nowMs, () => this.feed === feed);
       if (this.diagnosticsEnabled) this.windowPrepareTotalMs += performance.now() - start;
-      this.d.changed();
+      // A read that only extends the window ahead of a playhead the old range already covered adds nothing to the current
+      // frame: forcing a synchronous redraw there duplicated a frame in the middle of the window-update task.
+      this.d.changed(!coveredBefore || feed.source.supportsCoalesce !== true);
       return;
     }
     if (this.pending?.feed === feed) this.commitPending(this.d.timeMs(), removed);
+  }
+
+  /** Holds the pre-change window numbers: >512 events are split into urgent (around now) and a queued rest. */
+  private updateFonts(
+    events: Iterable<AssEvent>, count: number, styles: Map<string, AssStyle>,
+    removed: readonly number[], nowMs: number, alive: () => boolean,
+  ): void {
+    if (count <= 512) {
+      this.d.fonts.extendUsage(scanUsage(events, styles), removed);
+      return;
+    }
+    const urgent: AssEvent[] = [];
+    const rest: AssEvent[] = [];
+    for (const e of events) {
+      // Vector-only lines have no glyphs to account for; skipping them here saves parsing thousands of tags in dense strips.
+      if (e.text.includes('\\p') && isDrawingOnlyText(e.text)) continue;
+      const s = msOf(e.start);
+      const en = msOf(e.end);
+      if (s <= nowMs + 1000 && en >= nowMs - 500) urgent.push(e);
+      else rest.push(e);
+    }
+    this.d.fonts.extendUsage(scanUsage(urgent, styles), removed);
+    if (rest.length > 0) {
+      // Scan a chunk per task: the whole rest in one microtask (thousands of coalesced lines) delayed the frame that the
+      // window arrived for; font usage is only needed once those far lines come near the playhead.
+      const CHUNK = 512;
+      let at = 0;
+      const step = (): void => {
+        if (!alive()) return;
+        const end = Math.min(rest.length, at + CHUNK);
+        this.d.fonts.extendUsage(scanUsage(rest.slice(at, end), styles), []);
+        at = end;
+        if (at < rest.length) setTimeout(step, 0);
+      };
+      setTimeout(step, 0);
+    }
   }
 
   private commitPending(tMs = this.d.timeMs(), removed: readonly number[] = []): void {
@@ -217,27 +237,7 @@ export class ScriptHost {
     [this.feed, this.win, this.full, this.ready] = [p.feed, p.win, null, true];
     const start = this.diagnosticsEnabled ? performance.now() : 0;
     this.bind(true);
-    const fresh = this.d.scene().prepared;
-    const textLines = fresh.filter((l) => l.event.fragments.some((f) => f.drawingScale === 0 && f.text.trim().length > 0));
-    if (textLines.length > 512) {
-      const nowMs = tMs;
-      const urgent = textLines.filter((l) => {
-        const s = msOf(l.event.start);
-        const e = msOf(l.event.end);
-        return s <= nowMs + 1000 && e >= nowMs - 500;
-      });
-      const remaining = textLines.filter((l) => !urgent.includes(l));
-      this.d.fonts.extendUsage(collectUsage(urgent, p.win.styles), removed);
-      if (remaining.length > 0) {
-        queueMicrotask(() => {
-          if (this.ready && this.win) {
-            this.d.fonts.extendUsage(collectUsage(remaining, p.win.styles), []);
-          }
-        });
-      }
-    } else {
-      this.d.fonts.extendUsage(collectUsage(textLines, p.win.styles), removed);
-    }
+    this.updateFonts(p.feed.events, p.feed.size, p.win.styles, removed, tMs, () => this.ready && !!this.win);
     if (this.diagnosticsEnabled) this.windowPrepareTotalMs += performance.now() - start;
     this.d.changed();
   }
